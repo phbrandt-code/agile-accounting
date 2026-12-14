@@ -1,5 +1,7 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, attachmentUrl, sek, uploadFile, type Voucher } from "./api";
+import { AttachmentViewer } from "./AttachmentViewer";
 
 export function Vouchers({ companyId, yearId }: { companyId: string; yearId: string }) {
   const [vouchers, setVouchers] = useState<Voucher[] | null>(null);
@@ -44,6 +46,7 @@ function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; compan
   const total = v.rows.reduce((s, r) => s + Math.max(r.amount_ore, 0), 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [viewing, setViewing] = useState<number | null>(null);
 
   async function add(files: FileList | null) {
     if (!files?.length) return;
@@ -71,7 +74,11 @@ function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; compan
               target="_blank"
               rel="noopener"
               title={v.attachments.map((a) => a.file_name).join(", ")}
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setViewing(0);
+              }}
             >
               📎{v.attachments.length > 1 ? v.attachments.length : ""}
             </a>
@@ -79,6 +86,17 @@ function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; compan
         </td>
         <td className="num">{sek(total)}</td>
       </tr>
+      {viewing !== null &&
+        createPortal(
+          <AttachmentViewer
+            companyId={companyId}
+            title={`${v.series}${v.number} ${v.text}`}
+            files={v.attachments}
+            start={viewing}
+            onClose={() => setViewing(null)}
+          />,
+          document.body,
+        )}
       {open && (
         <tr className="detail">
           <td colSpan={5}>
@@ -99,8 +117,16 @@ function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; compan
             <div className="attachments">
               <strong className="small">Underlag</strong>
               {v.attachments.length === 0 && <span className="muted small">Inget underlag</span>}
-              {v.attachments.map((a) => (
-                <a key={a.id} className="file" href={attachmentUrl(companyId, a.id)} target="_blank" rel="noopener">
+              {v.attachments.map((a, i) => (
+                <a
+                  key={a.id}
+                  className="file"
+                  href={attachmentUrl(companyId, a.id)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setViewing(i);
+                  }}
+                >
                   📎 {a.file_name}
                 </a>
               ))}
