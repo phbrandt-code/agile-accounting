@@ -17,7 +17,18 @@ export const post = <T = any>(path: string, data?: unknown) =>
 export interface Company { id: string; org_nr: string; name: string; form: string; role: string }
 export interface Year { id: string; start_date: string; end_date: string; locked_at: string | null; voucher_count: number; result_ore: number }
 export interface VoucherRow { row_no: number; account: string; account_name: string | null; amount_ore: number; text: string | null }
-export interface Voucher { id: string; series: string; number: number; date: string; text: string; registered_at: string; source: string; rows: VoucherRow[] }
+export interface Attachment { id: string; file_name: string; content_type: string }
+export interface Voucher { id: string; series: string; number: number; date: string; text: string; registered_at: string; source: string; rows: VoucherRow[]; attachments: Attachment[] }
+
+export const attachmentUrl = (companyId: string, id: string) => `/api/companies/${companyId}/attachments/${id}`;
+
+export async function uploadFile(path: string, name: string, data: BlobPart): Promise<{ ok: boolean; message?: string; voucher?: string; duplicate?: boolean }> {
+  try {
+    return await api(`${path}?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: new Blob([data]) });
+  } catch (e: any) {
+    return { ok: false, message: e.body?.message ?? e.message };
+  }
+}
 export interface Issue { level: "error" | "warning"; code: string; message: string; line?: number }
 export interface ImportResult { ok: boolean; companyId?: string; summary: { year?: { start: string; end: string }; voucherCount: number; program?: string }; issues: Issue[] }
 export interface Balances {
