@@ -72,6 +72,13 @@ npx wrangler secret put ANTHROPIC_API_KEY
 Utan nyckel fungerar kön ändå, men uppgifterna fylls i för hand. Modell: Claude Opus 5.5. En tolkning kostar ungefär
 5 amerikanska cent (omkring 0,50 kr), mest för historiken som skickas med.
 
+### Ångra senaste verifikationen
+
+Knappen **Ångra** i verifikationslistan backar den senaste verifikationen som registrerats i appen, en i taget bakåt.
+Verifikationen raderas inte (bokförda poster ska vara varaktiga, BFNAR 2013:2 punkt 2.1). I stället bokförs en annullering,
+och innehållet öppnas igen i formuläret så att den kan göras om. Kom verifikationen från underlagskön läggs underlaget
+tillbaka i kön. Importerade verifikationer (SIE) ångras inte på det här sättet, men kan annulleras var för sig.
+
 ### Moms
 
 Fliken **Moms** tar fram momsdeklarationens rutor för helår, kvartal eller månad, ur saldona på BAS-kontona
