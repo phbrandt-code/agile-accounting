@@ -72,6 +72,18 @@ export interface Interpretation {
   description: string;
   payment: string;
   reverse_charge: boolean;
+  seller_country?: string | null;
+  template_id?: string | null;
+  persons?: number | null;
+  proposal?: {
+    level: "history" | "template" | "ai";
+    template_id: string | null;
+    payment_account: string;
+    seller_country: string | null;
+    persons: number | null;
+    checks: string[];
+    sources: { title: string; url: string }[];
+  };
   suggestion: { text: string; based_on: string | null; rows: { account: string; debit: number; credit: number }[]; explanation: string };
   warnings: string[];
 }
