@@ -43,8 +43,7 @@
         {
           "binding": "DB",
           "database_name": "agile-accounting",
-          // Ersätts med id från: npx wrangler d1 create agile-accounting
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "542ea3bb-0523-46f3-8e8f-64e66d8e9ae3",
           "migrations_dir": "migrations"
         }
       ],
