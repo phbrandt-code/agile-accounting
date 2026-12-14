@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyTemplate, scaleRows, suggestionRows, templateById, type RuleResult } from "@aa/core";
+import { applyTemplate, scaleRows, suggestionRows, templateById, TEMPLATES, type EventTemplate, type RuleResult } from "@aa/core";
 import { api, attachmentUrl, parseKr, post, sek, shrinkImage, uploadFile, type InboxItem, type VoucherMatch, type Year } from "./api";
 import { AttachmentViewer } from "./AttachmentViewer";
 import { NewVoucher, type Prefill } from "./NewVoucher";
@@ -205,8 +205,10 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
   // Händelsemall: raderna räknas av regelmotorn när historiken saknar liknande underlag (och alltid för måltidsrepresentation,
   // där momsavdraget beror på antalet personer).
   const proposal = it?.proposal;
-  const template = templateById(proposal?.template_id);
-  const useRules = !!template && !!proposal && !!total && (proposal.level === "template" || template.vat === "representation_meal");
+  // Användaren kan välja en annan mall; då räknas förslaget om av regelmotorn.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const template = templateById(chosen ?? proposal?.template_id);
+  const useRules = !!template && !!proposal && !!total && (!!chosen || proposal.level === "template" || template.vat === "representation_meal");
   const nPersons = Number(persons) > 0 ? Math.floor(Number(persons)) : null;
   const rules: RuleResult | null = useMemo(
     () => (useRules ? applyTemplate(template!, { date: applied.doc_date || new Date().toISOString().slice(0, 10), total: total!, vat, paymentAccount: proposal!.payment_account, persons: nPersons }) : null),
@@ -311,7 +313,7 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
 
           <h3>2. Kontering</h3>
           {it && proposal ? (
-            <ProposalInfo it={it} proposal={proposal} templateName={template?.name ?? null} rules={rules} persons={persons} setPersons={setPersons} />
+            <ProposalInfo it={it} proposal={proposal} template={template ?? null} chosen={!!chosen} rules={rules} persons={persons} setPersons={setPersons} choose={setChosen} />
           ) : it && (
             <p className="muted small">
               {it.suggestion.based_on ? <>Förslaget bygger på <strong>{it.suggestion.based_on}</strong>. </> : null}
@@ -367,16 +369,18 @@ type Interp = NonNullable<InboxItem["interpretation"]>;
  * Varifrån konteringsförslaget kommer och hur säkert det är: egen historik (grön), händelsemall (gul)
  * eller bara Claudes bedömning (orange). Regler som slagit till, frågor och länkar till källorna visas här.
  */
-function ProposalInfo({ it, proposal, templateName, rules, persons, setPersons }: {
-  it: Interp; proposal: NonNullable<Interp["proposal"]>; templateName: string | null; rules: RuleResult | null;
-  persons: string; setPersons: (v: string) => void;
+function ProposalInfo({ it, proposal, template, chosen, rules, persons, setPersons, choose }: {
+  it: Interp; proposal: NonNullable<Interp["proposal"]>; template: EventTemplate | null; chosen: boolean; rules: RuleResult | null;
+  persons: string; setPersons: (v: string) => void; choose: (id: string | null) => void;
 }) {
-  const warnings = [...proposal.checks, ...(rules?.warnings ?? [])];
-  const level = warnings.length || (rules?.questions.length ?? 0) ? "uncertain" : proposal.level;
+  const warnings = [...(chosen ? [] : proposal.checks), ...(rules?.warnings ?? [])];
+  const level = chosen ? "template" : warnings.length || (rules?.questions.length ?? 0) ? "uncertain" : proposal.level;
   const heading =
-    proposal.level === "history" ? <>Som tidigare: bygger på <strong>{it.suggestion.based_on}</strong>.</>
-    : proposal.level === "template" ? <>Ny typ av händelse. Förslaget följer mallen <strong>{templateName}</strong>.</>
-    : <>Inget liknande i historiken och ingen mall passar. Kontrollera kontona noga.</>;
+    chosen ? <>Du har valt mallen <strong>{template?.name}</strong>.</>
+    : proposal.level === "history" ? <>Som tidigare: bygger på <strong>{it.suggestion.based_on}</strong>.</>
+    : proposal.level === "template" ? <>Ny typ av händelse. Förslaget följer mallen <strong>{template?.name}</strong>.</>
+    : <>Inget liknande i historiken och ingen mall passar. Välj en mall nedan eller kontrollera kontona noga.</>;
+  const alternatives = (template?.alternatives ?? []).map((id) => templateById(id)).filter((t): t is EventTemplate => !!t);
   const sources = [...(rules?.sources ?? []), ...proposal.sources].filter((s, i, a) => a.findIndex((x) => x.url === s.url) === i);
   return (
     <div className={`proposal level-${level}`}>
@@ -394,6 +398,14 @@ function ProposalInfo({ it, proposal, templateName, rules, persons, setPersons }
         </label>
       )}
       {warnings.map((w, i) => <p key={i} className="warning small">⚠ {w}</p>)}
+      <p className="small row">
+        {alternatives.map((a) => <button key={a.id} className="small-button" onClick={() => choose(a.id)}>{a.name}</button>)}
+        <select value="" onChange={(e) => e.target.value && choose(e.target.value)} aria-label="Välj annan mall">
+          <option value="">{template ? "Annan mall …" : "Välj mall …"}</option>
+          {TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        {chosen && <button className="link" onClick={() => choose(null)}>Tillbaka till förslaget</button>}
+      </p>
       {sources.length > 0 && (
         <p className="small sources">Källor: {sources.map((s, i) => <span key={s.url}>{i > 0 && " · "}<a href={s.url} target="_blank" rel="noopener">{s.title}</a></span>)}</p>
       )}

@@ -127,7 +127,8 @@ Regler för förslaget:
 
 3. Välj händelsemall. Välj alltid den mall i listan "Händelsemallar" som bäst beskriver affärshändelsen och ange dess id i template_id,
 även när du hittar en liknande tidigare verifikation. Ta hänsyn till säljarens land: en säljare i ett annat EU-land som inte tar ut svensk moms
-ska ha en EU-mall, en säljare utanför EU en mall för utanför EU. Passar ingen mall, ange null.
+ska ha en EU-mall, en säljare utanför EU en mall för utanför EU. Ett kvitto från en matbutik (ICA, Coop m.fl.) ska ha en livsmedelsmall:
+livsmedel_representation om underlaget tyder på fika eller möte, annars livsmedel_privat. Passar ingen mall, ange null.
 Finns ingen liknande tidigare verifikation ska förslaget följa mallens konton. Momsen och beloppsgränserna räknas sedan om av en regelmotor.`;
 
 export interface InterpretContext {

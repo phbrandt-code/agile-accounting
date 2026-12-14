@@ -10,6 +10,7 @@ describe("mallar", () => {
     expect(new Set(TEMPLATES.map((x) => x.id)).size).toBe(TEMPLATES.length);
     for (const x of TEMPLATES) {
       expect(x.sources.length).toBeGreaterThan(0);
+      for (const a of x.alternatives ?? []) expect(templateById(a), `${x.id} -> ${a}`).toBeTruthy();
       for (const a of [x.account, x.equipment?.asset, x.equipment?.expense].filter(Boolean)) expect(TEMPLATE_ACCOUNT_NAMES[a!], `${x.id} ${a}`).toBeTruthy();
     }
   });
@@ -61,6 +62,9 @@ describe("regelmotor", () => {
     expect(acc(applyTemplate(t("representation_maltid"), { ...f, persons: 2 }).rows)["2640"]).toBe(3600);
     expect(acc(applyTemplate(t("representation_maltid"), { ...f, persons: 4 }).rows)["2640"]).toBe(6000);
     expect(sum(applyTemplate(t("representation_maltid"), { ...f, persons: 3 }).rows)).toBe(0);
+  });
+  it("livsmedel för eget bruk blir eget uttag utan moms", () => {
+    expect(acc(applyTemplate(t("livsmedel_privat"), { date: "2026-05-01", total: 21200, vat: 1200, paymentAccount: "1930" }).rows)).toEqual({ "2013": 21200, "1930": -21200 });
   });
   it("momsfritt varnar om underlaget har moms", () => {
     expect(applyTemplate(t("bankavgift"), { date: "2026-01-01", total: 5000, vat: 1000, paymentAccount: "1930" }).warnings.length).toBe(1);

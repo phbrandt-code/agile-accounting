@@ -30,6 +30,8 @@ export interface EventTemplate {
   keywords: string[];
   /** Inventarie: kostnadskonto under gränsen, tillgångskonto över (mer än ett halvt prisbasbelopp). */
   equipment?: { expense: string; asset: string };
+  /** Andra mallar som ofta passar samma slags underlag (visas som snabbval). */
+  alternatives?: string[];
   /** Kort förklaring som visas med förslaget. */
   note?: string;
   sources: Source[];
@@ -100,11 +102,13 @@ export const TEMPLATES: EventTemplate[] = [
   { id: "varor_eu", name: "Varor från säljare i annat EU-land", account: "5460", vat: "eu_goods", keywords: ["eu", "goods", "intra-community"], note: "Du redovisar momsen själv (ruta 20, 30 och 48).", sources: [S.momsdeklaration, S.bas] },
 
   // Representation
-  { id: "representation_maltid", name: "Representation, måltid med kunder eller affärskontakter", account: "6072", vat: "representation_meal", keywords: ["restaurang", "lunch", "middag", "representation"], note: "Måltiden är inte avdragsgill i inkomstdeklarationen. Momsen får dras av på högst 300 kr exkl. moms per person.", sources: [S.representation, S.bas] },
-  { id: "representation_enkel", name: "Representation, enklare förtäring (fika)", account: "6071", vat: "domestic", keywords: ["fika", "kaffe", "bulle", "förtäring"], note: "Enklare förtäring är avdragsgill med högst 60 kr per person.", sources: [S.representation, S.bas] },
+  { id: "representation_maltid", name: "Representation, måltid med kunder eller affärskontakter", account: "6072", vat: "representation_meal", alternatives: ["livsmedel_privat"], keywords: ["restaurang", "lunch", "middag", "representation"], note: "Måltiden är inte avdragsgill i inkomstdeklarationen. Momsen får dras av på högst 300 kr exkl. moms per person.", sources: [S.representation, S.bas] },
+  { id: "representation_enkel", name: "Representation, enklare förtäring (fika)", account: "6071", vat: "domestic", keywords: ["fika", "kaffe", "bulle", "förtäring"], note: "Enklare förtäring är avdragsgill med högst 60 kr per person.", alternatives: ["livsmedel_privat"], sources: [S.representation, S.bas] },
+  { id: "livsmedel_representation", name: "Livsmedel från butik till fika eller möte med kunder", account: "6071", vat: "domestic", keywords: ["ica", "coop", "hemköp", "willys", "lidl", "city gross", "livsmedel", "matbutik"], alternatives: ["livsmedel_privat", "representation_maltid"], note: "Enklare förtäring vid möten är avdragsgill med högst 60 kr per person. Mat till dig själv i vardagen är privat.", sources: [S.representation, S.bas] },
+  { id: "livsmedel_privat", name: "Livsmedel för eget bruk (privat)", account: "2013", vat: "private", keywords: ["ica", "coop", "hemköp", "willys", "lidl", "matkasse"], alternatives: ["livsmedel_representation"], note: "Egna måltider är levnadskostnader och inte avdragsgilla i enskild firma (utom traktamente på tjänsteresa). Bokförs som eget uttag om företaget betalade.", sources: [S.avdragslexikon, S.bas] },
 
   // Privat
-  { id: "privat", name: "Privat utgift betald av företaget", account: "2013", vat: "private", keywords: ["privat"], note: "Bokförs som eget uttag, inte som kostnad.", sources: [S.bas] },
+  { id: "privat", name: "Privat utgift betald av företaget", account: "2013", vat: "private", alternatives: ["livsmedel_privat"], keywords: ["privat"], note: "Bokförs som eget uttag, inte som kostnad.", sources: [S.bas] },
 ];
 
 export const templateById = (id: string | null | undefined) => (id ? TEMPLATES.find((t) => t.id === id) : undefined);
