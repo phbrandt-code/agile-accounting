@@ -56,8 +56,8 @@
         "MOCK_PERSONAL_NUMBER": "199001011234",
         "MOCK_NAME": "Test Testsson",
         // Från Zero Trust > Access > Applications (fylls i efter att Access slagits på).
-        "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": ""
+        "ACCESS_TEAM_DOMAIN": "https://bitter-brook-adf1.cloudflareaccess.com",
+        "ACCESS_AUD": "e63504ec7ad37b8ae7b684daa3462a602bdc58eadb48b7d97839d5faf98500ac"
       }
     }
   }
