@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { TEMPLATE_ACCOUNT_NAMES } from "@aa/core";
 import { api, parseKr, post, sek, uploadFile, type Account, type Year } from "./api";
 
 interface Line { account: string; debet: string; kredit: string; text: string }
@@ -114,7 +115,7 @@ export function NewVoucher({ companyId, year, prefill, onDone, onCancel, onSubmi
               <td>
                 <input list="accounts" inputMode="numeric" value={l.account} placeholder="Konto" aria-label={`Konto rad ${i + 1}`}
                   onChange={(e) => set(i, { account: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
-                <div className="muted small acc-name">{names.get(l.account) ?? (l.account.length === 4 ? "Okänt konto" : "")}</div>
+                <div className="muted small acc-name">{names.get(l.account) ?? (l.account.length !== 4 ? "" : onSubmit && TEMPLATE_ACCOUNT_NAMES[l.account] ? `${TEMPLATE_ACCOUNT_NAMES[l.account]} (läggs till i kontoplanen)` : "Okänt konto")}</div>
               </td>
               <td><input className="num" inputMode="decimal" value={l.debet} aria-label={`Debet rad ${i + 1}`} onFocus={() => fillRest(i)} onChange={(e) => set(i, { debet: e.target.value, kredit: "" })} /></td>
               <td><input className="num" inputMode="decimal" value={l.kredit} aria-label={`Kredit rad ${i + 1}`} onChange={(e) => set(i, { kredit: e.target.value, debet: "" })} /></td>

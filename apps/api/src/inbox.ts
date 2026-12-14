@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { historyDigest, kronorToOre, type HistoryVoucher } from "@aa/core";
+import { checkRows, historyDigest, kronorToOre, paymentAccountFor, SOURCES, suggestionRows, TEMPLATE_ACCOUNT_NAMES, templateById, templateCatalog, type HistoryVoucher, type Source } from "@aa/core";
 import { Hono } from "hono";
-import { canInterpret, InterpretError, interpretDocument, type Interpretation } from "./ai";
+import { canInterpret, InterpretError, interpretDocument, type Interpretation, type Proposal } from "./ai";
 import { store } from "./attachments";
 import { canWrite, checkAgainstDb, insertVoucher, role, type NewVoucher, type YearRow } from "./bookkeeping";
 import type { AppEnv, Env } from "./env";
@@ -174,12 +174,13 @@ async function runInterpretation(env: Env, cid: string, iid: string, userId: str
     const result = await interpretDocument(
       env.ANTHROPIC_API_KEY!,
       { bytes: new Uint8Array(await obj.arrayBuffer()), contentType: a.content_type, name: a.file_name },
-      { companyName: company?.name ?? "", companyForm: company?.form ?? "EF", accounts: accounts.results.map((x) => `${x.number} ${x.name}`).join("\n"), history: historyDigest(history) },
+      { companyName: company?.name ?? "", companyForm: company?.form ?? "EF", accounts: accounts.results.map((x) => `${x.number} ${x.name}`).join("\n"), history: historyDigest(history), templates: templateCatalog() },
       env.ANTHROPIC_BASE_URL,
     );
     const sek = !result.currency || result.currency.toUpperCase() === "SEK";
     const total = result.total_sek ?? (sek ? result.total : null);
     const vat = sek ? result.vat_total : null;
+    result.proposal = makeProposal(result, history, total == null ? null : kronorToOre(total), vat == null ? null : kronorToOre(vat));
     await db.batch([
       db
         .prepare(
@@ -203,6 +204,32 @@ async function runInterpretation(env: Env, cid: string, iid: string, userId: str
       : "Tolkningen misslyckades. Försök igen.";
     await fail(msg);
   }
+}
+
+/**
+ * Varifrån förslaget kommer: egen historik, händelsemall (raderna räknas av regelmotorn i webbappen)
+ * eller bara Claudes bedömning. Förslag som inte kommer från en mall kontrolleras mot reglerna.
+ */
+function makeProposal(r: Interpretation, history: HistoryVoucher[], total: number | null, vat: number | null): Proposal {
+  const template = templateById(r.template_id);
+  const level: Proposal["level"] = r.suggestion.based_on ? "history" : template ? "template" : "ai";
+  const sources: Source[] = [...(template?.sources ?? [])];
+  let checks: string[] = [];
+  if (level !== "template") {
+    const c = checkRows(suggestionRows(r.suggestion.rows), { date: r.date ?? new Date().toISOString().slice(0, 10), total: total ?? 0, vat, sellerCountry: r.seller_country });
+    checks = c.warnings;
+    for (const s of c.sources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
+  }
+  if (!sources.some((x) => x.url === SOURCES.bas.url)) sources.push(SOURCES.bas);
+  return {
+    level,
+    template_id: template?.id ?? null,
+    payment_account: paymentAccountFor(r.payment, history),
+    seller_country: r.seller_country,
+    persons: r.persons != null && r.persons > 0 ? Math.floor(r.persons) : null,
+    checks,
+    sources,
+  };
 }
 
 const validDate = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : null);
@@ -261,6 +288,7 @@ inbox.post("/:cid/inbox/:iid/post", async (c) => {
     .bind(cid, v.date, v.date)
     .first<YearRow>();
   if (!year) return c.json({ ok: false, errors: [`Det finns inget räkenskapsår för ${v.date || "datumet"}. Skapa det först (knappen Nytt räkenskapsår).`] }, 422);
+  await addTemplateAccounts(c.env.DB, cid, c.get("user").id, v.rows.map((r) => r.account));
   const errors = await checkAgainstDb(c, cid, year, v);
   if (errors.length) return c.json({ ok: false, errors }, 422);
 
@@ -280,6 +308,21 @@ inbox.post("/:cid/inbox/:iid/post", async (c) => {
   const created = await db.prepare("SELECT series, number FROM vouchers WHERE id = ?").bind(id).first<{ series: string; number: number }>();
   return c.json({ ok: true, id, series: created!.series, number: created!.number });
 });
+
+/** Lägger till BAS-konton som en mall eller regel använder men som saknas i företagets kontoplan. */
+async function addTemplateAccounts(db: D1Database, cid: string, userId: string, accounts: string[]) {
+  const wanted = [...new Set(accounts)].filter((a) => TEMPLATE_ACCOUNT_NAMES[a]);
+  if (!wanted.length) return;
+  const have = await db.prepare(`SELECT number FROM accounts WHERE company_id = ? AND number IN (${wanted.map(() => "?").join(",")})`).bind(cid, ...wanted).all<{ number: string }>();
+  const missing = wanted.filter((a) => !have.results.some((h) => h.number === a));
+  if (!missing.length) return;
+  await db.batch(
+    missing.flatMap((a) => [
+      db.prepare("INSERT OR IGNORE INTO accounts (company_id, number, name) VALUES (?, ?, ?)").bind(cid, a, TEMPLATE_ACCOUNT_NAMES[a]!),
+      audit(db, { companyId: cid, userId, action: "account_create", entity: "account", entityId: a, details: { name: TEMPLATE_ACCOUNT_NAMES[a], via: "mall" } }),
+    ]),
+  );
+}
 
 /** Koppla underlaget till en verifikation som redan finns (till exempel en faktura som bokfördes utan underlag). */
 inbox.post("/:cid/inbox/:iid/link", async (c) => {

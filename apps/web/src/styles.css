@@ -142,3 +142,13 @@ ul.notice, ul.warning { padding-left: 28px; }
 .vat-boxes tr.total td { font-weight: 600; }
 .ne-adjust input { padding: 4px 8px; }
 @media (max-width: 700px) { .ne-pages { grid-template-columns: 1fr; } }
+.confirm-undo { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(127, 127, 127, 0.06); }
+
+/* Konteringsförslagets ursprung: grön = egen historik, gul = mall, orange = osäkert */
+.proposal { border-left: 4px solid #999; padding: 0.4em 0.8em; margin: 0.5em 0; background: rgba(0, 0, 0, 0.03); }
+.proposal p { margin: 0.25em 0; }
+.proposal.level-history { border-color: #2e8b57; }
+.proposal.level-template { border-color: #d4a017; }
+.proposal.level-ai, .proposal.level-uncertain { border-color: #e07b00; }
+.proposal .question { display: flex; gap: 0.5em; align-items: center; margin: 0.3em 0; }
+.proposal .sources a { white-space: nowrap; }

@@ -3,12 +3,38 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, attachmentUrl, post, sek, uploadFile, type Voucher } from "./api";
 import { AttachmentViewer } from "./AttachmentViewer";
 
-export function Vouchers({ companyId, yearId, locked, onCopy }: { companyId: string; yearId: string; locked: boolean; onCopy: (v: Voucher) => void }) {
+export interface UndoResult {
+  undone: string;
+  reversal: string;
+  inboxItemId: string | null;
+  voucher: { date: string; text: string; rows: { account: string; amount_ore: number }[] };
+}
+
+export function Vouchers({ companyId, yearId, locked, onCopy, onUndone }: {
+  companyId: string; yearId: string; locked: boolean; onCopy: (v: Voucher) => void; onUndone: (r: UndoResult) => void;
+}) {
   const [vouchers, setVouchers] = useState<Voucher[] | null>(null);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [undoable, setUndoable] = useState<{ id: string; series: string; number: number } | null>(null);
+  const [confirmUndo, setConfirmUndo] = useState(false);
+  const [undoError, setUndoError] = useState("");
 
-  const load = useCallback(() => api<Voucher[]>(`/companies/${companyId}/years/${yearId}/vouchers`).then(setVouchers), [companyId, yearId]);
+  const load = useCallback(() => {
+    api<{ voucher: { id: string; series: string; number: number } | null }>(`/companies/${companyId}/years/${yearId}/undo`).then((r) => setUndoable(r.voucher));
+    return api<Voucher[]>(`/companies/${companyId}/years/${yearId}/vouchers`).then(setVouchers);
+  }, [companyId, yearId]);
+
+  async function undo() {
+    setUndoError("");
+    try {
+      const r = await post<UndoResult>(`/companies/${companyId}/years/${yearId}/undo`, { expected: undoable?.id });
+      setConfirmUndo(false);
+      onUndone(r);
+    } catch (e: any) {
+      setUndoError(e.body?.errors?.join(" ") ?? e.message);
+    }
+  }
   useEffect(() => {
     setVouchers(null);
     load();
@@ -24,7 +50,27 @@ export function Vouchers({ companyId, yearId, locked, onCopy }: { companyId: str
   const withFiles = vouchers.filter((v) => v.attachments.length > 0).length;
   return (
     <section>
-      <input type="search" placeholder="Sök på text, datum, konto eller nummer" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      <div className="row">
+        <input type="search" placeholder="Sök på text, datum, konto eller nummer" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        {undoable && !locked && !confirmUndo && (
+          <button className="small-button" onClick={() => setConfirmUndo(true)} title="Annullerar senaste verifikationen så att du kan göra om den">
+            ↶ Ångra {undoable.series}{undoable.number}
+          </button>
+        )}
+      </div>
+      {confirmUndo && undoable && (
+        <div className="confirm-undo">
+          <p className="small">
+            {undoable.series}{undoable.number} annulleras med en ny verifikation (bokförda poster får inte raderas) och öppnas igen så att du kan göra om den.
+            Kom den från underlagskön läggs underlaget tillbaka i kön. Du kan sedan ångra nästa, en i taget bakåt.
+          </p>
+          <div className="row">
+            <button className="small-button primary" onClick={undo}>Ja, ångra {undoable.series}{undoable.number}</button>
+            <button className="small-button" onClick={() => setConfirmUndo(false)}>Avbryt</button>
+          </div>
+        </div>
+      )}
+      {undoError && <p className="error small">{undoError}</p>}
       <table className="vouchers">
         <thead>
           <tr><th>Nr</th><th>Datum</th><th>Text</th><th aria-label="Underlag" /><th className="num">Belopp</th></tr>

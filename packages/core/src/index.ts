@@ -12,3 +12,5 @@ export * from "./vat";
 export * from "./closing";
 export * from "./ne";
 export * from "./sru";
+export * from "./templates";
+export * from "./rules";
