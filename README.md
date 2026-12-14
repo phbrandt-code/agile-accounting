@@ -107,15 +107,36 @@ med den bokförda för varje år.
 
 ## Driftsätta på Cloudflare
 
+Produktion beskrivs av `env.production` i `apps/api/wrangler.jsonc`. Kör från repots rot:
+
 ```sh
 npx wrangler login
-npx wrangler d1 create agile-accounting          # klistra in database_id i apps/api/wrangler.jsonc
+npx wrangler d1 create agile-accounting               # klistra in database_id under env.production i apps/api/wrangler.jsonc
 npx wrangler r2 bucket create agile-accounting-files
-npm run db:migrate:remote -w @aa/api
-npm run deploy -w @aa/api
+npm run db:migrate:prod -w @aa/api
+npm run deploy:prod -w @aa/api
 ```
 
-Skydda appen med **Cloudflare Access** (Zero Trust > Access > Applications) så länge den är under utveckling.
+Nycklar läggs in som secrets. Du skriver nyckeln i terminalen när du blir tillfrågad, aldrig i en fil eller chatt:
+
+```sh
+cd apps/api
+npx wrangler secret put ANTHROPIC_API_KEY --env production
+npx wrangler secret put SCB_API_KEY --env production
+```
+
+### Skydd med Cloudflare Access
+
+Så länge inloggningen är låtsas-BankID (`BANKID_MODE` = `mock`) svarar appen bara bakom Cloudflare Access.
+Utan inställningarna nedan svarar den med 503 överallt utom på den egna datorn.
+
+1. Cloudflare-panelen: **Workers & Pages** > `agile-accounting` > **Access** > **Protect this Worker behind Access**,
+   välj **All traffic** och en policy som bara släpper in din e-postadress.
+2. **Zero Trust** > **Access** > **Applications**: öppna applikationen och kopiera **Application Audience (AUD) Tag**.
+   Teamets adress (`https://<team>.cloudflareaccess.com`) står under **Settings** > **Team name and domain**.
+3. Fyll i `ACCESS_TEAM_DOMAIN` och `ACCESS_AUD` under `env.production.vars` och kör `npm run deploy:prod -w @aa/api` igen.
+
+Workern kontrollerar då Access-token (`Cf-Access-Jwt-Assertion`) på varje anrop, så appen kan inte nås förbi Access.
 
 ## BankID
 

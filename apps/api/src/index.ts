@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { requireAccess } from "./access";
 import { auth, requireUser } from "./auth";
 import { attachments } from "./attachments";
 import { bookkeeping } from "./bookkeeping";
@@ -9,6 +10,9 @@ import { vat } from "./vat";
 import type { AppEnv } from "./env";
 
 const app = new Hono<AppEnv>();
+
+// Allt, även webbsidorna, går genom kontrollen av Cloudflare Access.
+app.use("*", requireAccess);
 
 app.use("/api/*", async (c, next) => {
   await next();

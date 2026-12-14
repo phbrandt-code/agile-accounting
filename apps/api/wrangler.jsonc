@@ -7,8 +7,10 @@
   // Webbappen byggs till ../web/dist och serveras av samma Worker.
   "assets": {
     "directory": "../web/dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    // Workern körs först för allt, så att skyddet (Cloudflare Access) gäller även webbsidorna.
+    "run_worker_first": true
   },
   "d1_databases": [
     {
@@ -32,5 +34,32 @@
     "ALLOWED_PERSONAL_NUMBERS": "199001011234",
     "MOCK_PERSONAL_NUMBER": "199001011234",
     "MOCK_NAME": "Test Testsson"
+  },
+  // Driftsättning: npm run deploy:prod -w @aa/api (se README, Driftsätta på Cloudflare).
+  "env": {
+    "production": {
+      "name": "agile-accounting",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "agile-accounting",
+          // Ersätts med id från: npx wrangler d1 create agile-accounting
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "agile-accounting-files" }],
+      "vars": {
+        // Låtsas-BankID tills BankID:s testmiljö är på plats. Appen svarar då bara bakom Cloudflare Access.
+        "BANKID_MODE": "mock",
+        "BANKID_API_URL": "https://appapi2.test.bankid.com/rp/v6.0",
+        "ALLOWED_PERSONAL_NUMBERS": "199001011234",
+        "MOCK_PERSONAL_NUMBER": "199001011234",
+        "MOCK_NAME": "Test Testsson",
+        // Från Zero Trust > Access > Applications (fylls i efter att Access slagits på).
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": ""
+      }
+    }
   }
 }
