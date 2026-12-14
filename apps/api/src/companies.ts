@@ -76,7 +76,10 @@ companies.get("/:cid/years/:yid/vouchers", member, async (c) => {
   const { cid, yid } = c.req.param();
   if (!(await yearOf(c, cid, yid))) return c.json({ error: "Räkenskapsåret finns inte" }, 404);
   const vouchers = await c.env.DB.prepare(
-    "SELECT id, series, number, date, text, registered_at, source, corrects_voucher_id FROM vouchers WHERE fiscal_year_id = ? ORDER BY series, number",
+    `SELECT v.id, v.series, v.number, v.date, v.text, v.registered_at, v.source, v.corrects_voucher_id,
+            (SELECT r.series || r.number FROM vouchers r WHERE r.corrects_voucher_id = v.id) AS corrected_by,
+            (SELECT o.series || o.number FROM vouchers o WHERE o.id = v.corrects_voucher_id) AS corrects
+     FROM vouchers v WHERE v.fiscal_year_id = ? ORDER BY v.series, v.number`,
   )
     .bind(yid)
     .all<{ id: string }>();

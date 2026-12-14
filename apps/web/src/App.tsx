@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, post, sek, type Company, type Year } from "./api";
+import { api, post, sek, type Company, type Voucher, type Year } from "./api";
 import { Balances } from "./Balances";
 import { Import } from "./Import";
 import { ImportAttachments } from "./ImportAttachments";
+import { Ledger } from "./Ledger";
 import { Login } from "./Login";
+import { NewVoucher, type Prefill } from "./NewVoucher";
 import { Vouchers } from "./Vouchers";
 
-type Tab = "vouchers" | "balances" | "import";
+type Tab = "vouchers" | "new" | "ledger" | "balances" | "import";
 
 export function App() {
   const [user, setUser] = useState<{ name: string } | null | undefined>(undefined);
@@ -15,6 +17,9 @@ export function App() {
   const [years, setYears] = useState<Year[]>([]);
   const [yearId, setYearId] = useState<string | undefined>();
   const [tab, setTab] = useState<Tab>("vouchers");
+  const [notice, setNotice] = useState("");
+  const [prefill, setPrefill] = useState<Prefill | undefined>();
+  const [listKey, setListKey] = useState(0);
 
   const loadUser = useCallback(() => {
     api("/auth/me").then(setUser, () => setUser(null));
@@ -74,23 +79,59 @@ export function App() {
 
       {year && (
         <div className="summary">
-          <div><span className="muted small">Räkenskapsår</span><br />{year.start_date} – {year.end_date}</div>
+          <div><span className="muted small">Räkenskapsår</span><br />{year.start_date} – {year.end_date}{year.locked_at && <span className="badge">låst</span>}</div>
           <div><span className="muted small">Verifikationer</span><br />{year.voucher_count}</div>
           <div><span className="muted small">Resultat</span><br />{sek(year.result_ore)} kr</div>
-          <div>
-            <a className="button" href={`/api/companies/${companyId}/years/${yearId}/export.se`}>Exportera SIE</a>
+          <div className="row">
+            <a className="button small-button" href={`/api/companies/${companyId}/years/${yearId}/export.se`}>Exportera SIE</a>
+            <YearActions companyId={companyId!} year={year} isLatest={years[0]?.id === year.id} onChange={async (msg, newYear) => {
+              setNotice(msg);
+              await loadYears();
+              if (newYear) setYearId(newYear);
+            }} />
           </div>
         </div>
       )}
 
       <nav className="tabs">
         <button className={tab === "vouchers" ? "active" : ""} onClick={() => setTab("vouchers")} disabled={!year}>Verifikationer</button>
+        <button className={tab === "new" ? "active" : ""} onClick={() => { setPrefill(undefined); setTab("new"); }} disabled={!year || !!year.locked_at}>Ny verifikation</button>
+        <button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")} disabled={!year}>Huvudbok</button>
         <button className={tab === "balances" ? "active" : ""} onClick={() => setTab("balances")} disabled={!year}>Saldon</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Importera</button>
       </nav>
 
+      {notice && <p className="notice" role="status" onClick={() => setNotice("")}>{notice}</p>}
       <main>
-        {tab === "vouchers" && companyId && yearId && <Vouchers companyId={companyId} yearId={yearId} />}
+        {tab === "vouchers" && companyId && yearId && year && (
+          <Vouchers
+            key={listKey}
+            companyId={companyId}
+            yearId={yearId}
+            locked={!!year.locked_at}
+            onCopy={(v: Voucher) => {
+              setPrefill({ text: v.text.replace(/^Annullering av \w+: /, ""), rows: v.rows.map((r) => ({ account: r.account, amount_ore: r.amount_ore })) });
+              setTab("new");
+            }}
+          />
+        )}
+        {tab === "new" && companyId && year && (
+          <NewVoucher
+            key={JSON.stringify(prefill ?? null) + year.id}
+            companyId={companyId}
+            year={year}
+            prefill={prefill}
+            onCancel={() => setTab("vouchers")}
+            onDone={async (msg) => {
+              setNotice(msg);
+              setPrefill(undefined);
+              setListKey((k) => k + 1);
+              await loadYears();
+              setTab("vouchers");
+            }}
+          />
+        )}
+        {tab === "ledger" && companyId && yearId && <Ledger companyId={companyId} yearId={yearId} />}
         {tab === "balances" && companyId && yearId && <Balances companyId={companyId} yearId={yearId} />}
         {tab === "import" && (
           <>
@@ -106,5 +147,48 @@ export function App() {
         )}
       </main>
     </div>
+  );
+}
+
+/** Nytt räkenskapsår (efter det senaste) och låsning av ett år. */
+function YearActions({ companyId, year, isLatest, onChange }: { companyId: string; year: Year; isLatest: boolean; onChange: (msg: string, newYearId?: string) => void }) {
+  const [unlocking, setUnlocking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const run = async (fn: () => Promise<void>) => {
+    setError("");
+    try {
+      await fn();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+  return (
+    <>
+      {isLatest && (
+        <button className="small-button" onClick={() => run(async () => {
+          const r = await post<{ id: string; start: string; end: string; ibAccounts: number }>(`/companies/${companyId}/years`, {});
+          onChange(`Räkenskapsår ${r.start} – ${r.end} skapat. Ingående balans för ${r.ibAccounts} konton hämtades från föregående år.`, r.id);
+        })}>Nytt räkenskapsår</button>
+      )}
+      {!year.locked_at && (
+        <button className="small-button" onClick={() => run(async () => {
+          await post(`/companies/${companyId}/years/${year.id}/lock`);
+          onChange(`Räkenskapsåret ${year.start_date.slice(0, 4)} är låst.`);
+        })}>Lås år</button>
+      )}
+      {year.locked_at && !unlocking && <button className="small-button" onClick={() => setUnlocking(true)}>Lås upp</button>}
+      {unlocking && (
+        <span className="row">
+          <input placeholder="Anledning (sparas i loggen)" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <button className="small-button primary" disabled={!reason.trim()} onClick={() => run(async () => {
+            await post(`/companies/${companyId}/years/${year.id}/unlock`, { reason });
+            setUnlocking(false);
+            onChange(`Räkenskapsåret ${year.start_date.slice(0, 4)} är upplåst.`);
+          })}>Lås upp</button>
+        </span>
+      )}
+      {error && <span className="error small">{error}</span>}
+    </>
   );
 }

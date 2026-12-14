@@ -1,9 +1,9 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, attachmentUrl, sek, uploadFile, type Voucher } from "./api";
+import { api, attachmentUrl, post, sek, uploadFile, type Voucher } from "./api";
 import { AttachmentViewer } from "./AttachmentViewer";
 
-export function Vouchers({ companyId, yearId }: { companyId: string; yearId: string }) {
+export function Vouchers({ companyId, yearId, locked, onCopy }: { companyId: string; yearId: string; locked: boolean; onCopy: (v: Voucher) => void }) {
   const [vouchers, setVouchers] = useState<Voucher[] | null>(null);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export function Vouchers({ companyId, yearId }: { companyId: string; yearId: str
         </thead>
         <tbody>
           {shown.map((v) => (
-            <VoucherRow key={v.id} v={v} companyId={companyId} open={open === v.id} toggle={() => setOpen(open === v.id ? null : v.id)} reload={load} />
+            <VoucherRow key={v.id} v={v} companyId={companyId} locked={locked} onCopy={onCopy} open={open === v.id} toggle={() => setOpen(open === v.id ? null : v.id)} reload={load} />
           ))}
         </tbody>
       </table>
@@ -42,7 +42,20 @@ export function Vouchers({ companyId, yearId }: { companyId: string; yearId: str
   );
 }
 
-function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; companyId: string; open: boolean; toggle: () => void; reload: () => void }) {
+function VoucherRow({ v, companyId, locked, onCopy, open, toggle, reload }: {
+  v: Voucher; companyId: string; locked: boolean; onCopy: (v: Voucher) => void; open: boolean; toggle: () => void; reload: () => void;
+}) {
+  const [confirmReverse, setConfirmReverse] = useState(false);
+  async function reverse() {
+    setError("");
+    try {
+      await post(`/companies/${companyId}/vouchers/${v.id}/reverse`, {});
+      setConfirmReverse(false);
+      reload();
+    } catch (e: any) {
+      setError(e.body?.errors?.join(" ") ?? e.message);
+    }
+  }
   const total = v.rows.reduce((s, r) => s + Math.max(r.amount_ore, 0), 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -66,7 +79,11 @@ function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; compan
       <tr className="clickable" onClick={toggle} aria-expanded={open}>
         <td>{v.series}{v.number}</td>
         <td className="nowrap">{v.date}</td>
-        <td>{v.text}</td>
+        <td>
+          {v.text}
+          {v.corrected_by && <span className="badge">annullerad av {v.corrected_by}</span>}
+          {v.corrects && <span className="badge">rättar {v.corrects}</span>}
+        </td>
         <td className="clip">
           {first && (
             <a
@@ -140,7 +157,22 @@ function VoucherRow({ v, companyId, open, toggle, reload }: { v: Voucher; compan
               </label>
               {error && <span className="error small">{error}</span>}
             </div>
-            <p className="muted small">Registrerad {v.registered_at} · källa: {v.source === "sie" ? "SIE-import" : v.source}</p>
+            <div className="row">
+              <button className="small-button" onClick={() => onCopy(v)} disabled={locked}>Kopiera till ny verifikation</button>
+              {!v.corrected_by && !locked && !confirmReverse && (
+                <button className="small-button" onClick={() => setConfirmReverse(true)}>Annullera</button>
+              )}
+              {confirmReverse && (
+                <>
+                  <span className="small">Bokför en annullering med omvända belopp?</span>
+                  <button className="small-button primary" onClick={reverse}>Ja, annullera {v.series}{v.number}</button>
+                  <button className="small-button" onClick={() => setConfirmReverse(false)}>Avbryt</button>
+                </>
+              )}
+            </div>
+            <p className="muted small">
+              Registrerad {v.registered_at} · källa: {v.source === "sie" ? "SIE-import" : v.source === "manual" ? "manuell" : v.source}
+            </p>
           </td>
         </tr>
       )}

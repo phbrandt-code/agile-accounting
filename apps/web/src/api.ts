@@ -18,7 +18,7 @@ export interface Company { id: string; org_nr: string; name: string; form: strin
 export interface Year { id: string; start_date: string; end_date: string; locked_at: string | null; voucher_count: number; result_ore: number }
 export interface VoucherRow { row_no: number; account: string; account_name: string | null; amount_ore: number; text: string | null }
 export interface Attachment { id: string; file_name: string; content_type: string }
-export interface Voucher { id: string; series: string; number: number; date: string; text: string; registered_at: string; source: string; rows: VoucherRow[]; attachments: Attachment[] }
+export interface Voucher { id: string; series: string; number: number; date: string; text: string; registered_at: string; source: string; rows: VoucherRow[]; attachments: Attachment[]; corrected_by: string | null; corrects: string | null }
 
 export const attachmentUrl = (companyId: string, id: string) => `/api/companies/${companyId}/attachments/${id}`;
 
@@ -41,4 +41,19 @@ export function sek(ore: number): string {
   const sign = ore < 0 ? "−" : "";
   const abs = Math.abs(ore);
   return `${sign}${String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, " ")},${String(abs % 100).padStart(2, "0")}`;
+}
+
+export interface Account { number: string; name: string; uses: number }
+export interface LedgerLine { voucher_id: string; series: string; number: number; date: string; text: string; amount_ore: number; row_text: string | null; balance: number }
+export interface Ledger { account: { number: string; name: string }; opening: number; closing: number; lines: LedgerLine[] }
+
+/** Tolkar belopp som användaren skriver: "1 234,50" -> 123450 öre. */
+export function parseKr(text: string): number | null {
+  const s = text.replace(/[\s\u00a0]/g, "").replace(/kr$/i, "").replace(",", ".");
+  if (!s) return null;
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
+  const neg = s.startsWith("-");
+  const [kr, ore = ""] = s.replace("-", "").split(".");
+  const v = Number(kr) * 100 + Number(ore.padEnd(2, "0"));
+  return neg ? -v : v;
 }
