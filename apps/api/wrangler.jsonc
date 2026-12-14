@@ -1,0 +1,36 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "agile-accounting",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Webbappen byggs till ../web/dist och serveras av samma Worker.
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agile-accounting",
+      // Ersätts med id från: npx wrangler d1 create agile-accounting
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "agile-accounting-files" }],
+  // Klientcertifikat för BankID. Laddas upp med:
+  //   npx wrangler mtls-certificate upload --cert bankid-test.pem --key bankid-test.key --name bankid-test
+  // och avkommenteras sedan med certifikatets id.
+  // "mtls_certificates": [{ "binding": "BANKID_CERT", "certificate_id": "<id>" }],
+  "vars": {
+    // "mock" = låtsas-BankID för lokal utveckling, "test" = BankID:s testmiljö, "prod" = riktigt BankID
+    "BANKID_MODE": "mock",
+    "BANKID_API_URL": "https://appapi2.test.bankid.com/rp/v6.0",
+    // Kommaseparerade personnummer (12 siffror) som får logga in. Tomt = ingen.
+    "ALLOWED_PERSONAL_NUMBERS": "199001011234",
+    "MOCK_PERSONAL_NUMBER": "199001011234",
+    "MOCK_NAME": "Test Testsson"
+  }
+}

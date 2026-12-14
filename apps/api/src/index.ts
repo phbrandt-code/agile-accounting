@@ -1,0 +1,26 @@
+import { Hono } from "hono";
+import { auth, requireUser } from "./auth";
+import { companies } from "./companies";
+import type { AppEnv } from "./env";
+
+const app = new Hono<AppEnv>();
+
+app.use("/api/*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+});
+
+app.get("/api/health", (c) => c.json({ ok: true, bankid: c.env.BANKID_MODE }));
+app.route("/api/auth", auth);
+app.use("/api/companies/*", requireUser);
+app.use("/api/companies", requireUser);
+app.route("/api/companies", companies);
+
+app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Finns inte" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: "Internt fel" }, 500);
+});
+
+export default app;
