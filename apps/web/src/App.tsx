@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, post, sek, type Company, type Voucher, type Year } from "./api";
 import { Balances } from "./Balances";
+import { Closing } from "./Closing";
 import { Import } from "./Import";
 import { Inbox } from "./Inbox";
 import { ImportAttachments } from "./ImportAttachments";
@@ -10,7 +11,7 @@ import { NewVoucher, type Prefill } from "./NewVoucher";
 import { Vat } from "./Vat";
 import { Vouchers } from "./Vouchers";
 
-type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "import";
+type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "closing" | "import";
 
 export function App() {
   const [user, setUser] = useState<{ name: string } | null | undefined>(undefined);
@@ -108,6 +109,7 @@ export function App() {
         <button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")} disabled={!year}>Huvudbok</button>
         <button className={tab === "balances" ? "active" : ""} onClick={() => setTab("balances")} disabled={!year}>Saldon</button>
         <button className={tab === "vat" ? "active" : ""} onClick={() => setTab("vat")} disabled={!year}>Moms</button>
+        <button className={tab === "closing" ? "active" : ""} onClick={() => setTab("closing")} disabled={!year}>Bokslut</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Importera</button>
       </nav>
 
@@ -130,6 +132,19 @@ export function App() {
             companyId={companyId}
             yearId={yearId}
             locked={!!year.locked_at}
+            onUndone={async (r) => {
+              setListKey((k) => k + 1);
+              await loadYears();
+              if (r.inboxItemId) {
+                setNotice(`${r.undone} är annullerad av ${r.reversal}. Underlaget ligger i kön igen, så att du kan bokföra det på nytt.`);
+                api<unknown[]>(`/companies/${companyId}/inbox`).then((l) => setInboxCount(l.length));
+                setTab("inbox");
+              } else {
+                setNotice(`${r.undone} är annullerad av ${r.reversal}. Gör om verifikationen nedan.`);
+                setPrefill({ date: r.voucher.date, text: r.voucher.text, rows: r.voucher.rows });
+                setTab("new");
+              }
+            }}
             onCopy={(v: Voucher) => {
               setPrefill({ text: v.text.replace(/^Annullering av \w+: /, ""), rows: v.rows.map((r) => ({ account: r.account, amount_ore: r.amount_ore })) });
               setTab("new");
@@ -162,6 +177,18 @@ export function App() {
             onPosted={async (msg) => {
               setNotice(msg);
               setListKey((k) => k + 1);
+              await loadYears();
+            }}
+          />
+        )}
+        {tab === "closing" && companyId && year && (
+          <Closing
+            key={year.id + listKey}
+            companyId={companyId}
+            year={year}
+            onGoVat={() => setTab("vat")}
+            onPosted={async (msg) => {
+              setNotice(msg);
               await loadYears();
             }}
           />

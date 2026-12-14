@@ -132,6 +132,79 @@ bookkeeping.post("/:cid/vouchers/:vid/reverse", async (c) => {
   return c.json({ ok: true, id, series: created!.series, number: created!.number });
 });
 
+/**
+ * Ångra senaste: den senaste verifikationen som registrerats i appen (och inte redan rättats) annulleras,
+ * och dess innehåll lämnas tillbaka för att göras om. Kan upprepas, en verifikation i taget bakåt.
+ * Kom verifikationen från underlagskön läggs underlaget tillbaka i kön. Inget raderas (BFL 5 kap, BFNAR 2013:2 p. 2.1).
+ */
+const UNDOABLE = `v.fiscal_year_id = ? AND v.source IN ('manual', 'suggestion') AND v.corrects_voucher_id IS NULL
+  AND v.text NOT LIKE 'Annullering%' AND NOT EXISTS (SELECT 1 FROM vouchers x WHERE x.corrects_voucher_id = v.id)`;
+
+bookkeeping.get("/:cid/years/:yid/undo", async (c) => {
+  const { cid, yid } = c.req.param();
+  if (!(await role(c, cid))) return c.json({ error: "Finns inte" }, 404);
+  const v = await c.env.DB.prepare(`SELECT v.id, v.series, v.number FROM vouchers v WHERE ${UNDOABLE} AND v.company_id = ? ORDER BY v.rowid DESC LIMIT 1`)
+    .bind(yid, cid)
+    .first<{ id: string; series: string; number: number }>();
+  return c.json({ voucher: v ?? null });
+});
+
+bookkeeping.post("/:cid/years/:yid/undo", async (c) => {
+  const { cid, yid } = c.req.param();
+  if (!canWrite(await role(c, cid))) return c.json({ ok: false, errors: ["Saknar behörighet"] }, 403);
+  const year = await getYear(c, cid, yid);
+  if (!year) return c.json({ ok: false, errors: ["Räkenskapsåret finns inte"] }, 404);
+  const db = c.env.DB;
+  const v = await db.prepare(`SELECT v.id, v.series, v.number, v.date, v.text FROM vouchers v WHERE ${UNDOABLE} AND v.company_id = ? ORDER BY v.rowid DESC LIMIT 1`)
+    .bind(yid, cid)
+    .first<{ id: string; series: string; number: number; date: string; text: string }>();
+  if (!v) return c.json({ ok: false, errors: ["Det finns ingen verifikation registrerad i appen att ångra i året"] }, 409);
+  const { expected } = await c.req.json<{ expected?: string }>().catch(() => ({}) as { expected?: string });
+  if (expected && expected !== v.id) return c.json({ ok: false, errors: ["Senaste verifikationen har ändrats. Ladda om sidan."] }, 409);
+  const rows = (await db.prepare("SELECT account, amount_ore, text FROM voucher_rows WHERE voucher_id = ? ORDER BY row_no").bind(v.id).all<{ account: string; amount_ore: number; text: string | null }>()).results;
+  const draft: NewVoucher = {
+    series: v.series,
+    date: v.date,
+    text: `Annullering av ${v.series}${v.number}: ${v.text}`.slice(0, 200),
+    rows: reversalRows(rows.map((r) => ({ account: r.account, amount: r.amount_ore, text: r.text ?? undefined }))),
+  };
+  const errors = await checkAgainstDb(c, cid, year, draft);
+  if (errors.length) return c.json({ ok: false, errors }, 422);
+  const { id, stmts } = insertVoucher(c, cid, yid, draft, "manual", v.id);
+
+  // Underlag från kön läggs tillbaka i kön som ett nytt ärende. Originalet sitter kvar på den annullerade verifikationen.
+  const item = await db.prepare("SELECT * FROM inbox_items WHERE voucher_id = ? AND status = 'posted'").bind(v.id).first<Record<string, unknown>>();
+  let inboxItemId: string | null = null;
+  if (item) {
+    const att = (await db.prepare("SELECT * FROM attachments WHERE id = ?").bind(item.attachment_id).first<Record<string, unknown>>())!;
+    const attId = newId();
+    inboxItemId = newId();
+    stmts.push(
+      db.prepare("INSERT INTO attachments (id, company_id, voucher_id, file_name, content_type, size_bytes, sha256, r2_key, uploaded_by) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)")
+        .bind(attId, cid, att.file_name, att.content_type, att.size_bytes, att.sha256, att.r2_key, c.get("user").id),
+      db
+        .prepare(
+          `INSERT INTO inbox_items (id, company_id, attachment_id, interpret_status, interpret_error, interpreted_at, doc_type, doc_date, supplier, invoice_no, description, currency, total_ore, vat_ore, interpretation, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          inboxItemId, cid, attId, item.interpret_status === "running" ? "pending" : item.interpret_status, item.interpret_error, item.interpreted_at,
+          item.doc_type, item.doc_date, item.supplier, item.invoice_no, item.description, item.currency, item.total_ore, item.vat_ore, item.interpretation, c.get("user").id,
+        ),
+    );
+  }
+  stmts.push(audit(db, { companyId: cid, userId: c.get("user").id, action: "voucher_undo", entity: "voucher", entityId: v.id, details: { reversal: id, inboxItemId } }));
+  await db.batch(stmts);
+  const created = (await db.prepare("SELECT series, number FROM vouchers WHERE id = ?").bind(id).first<{ series: string; number: number }>())!;
+  return c.json({
+    ok: true,
+    undone: `${v.series}${v.number}`,
+    reversal: `${created.series}${created.number}`,
+    inboxItemId,
+    voucher: { date: v.date, text: v.text, rows: rows.map((r) => ({ account: r.account, amount_ore: r.amount_ore })) },
+  });
+});
+
 // ---------- Räkenskapsår ----------
 
 const addDays = (iso: string, d: number) => new Date(Date.parse(iso) + d * 864e5).toISOString().slice(0, 10);

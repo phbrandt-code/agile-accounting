@@ -132,6 +132,18 @@ ul.notice, ul.warning { padding-left: 28px; }
 .vat-boxes .total td { font-weight: 600; border-top: 2px solid var(--line); }
 .vat h3 { margin: 20px 0 8px; font-size: 16px; }
 
+/* Årsbokslut */
+.closing-steps { padding-left: 22px; display: grid; gap: 10px; }
+.closing-steps > li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.closing-steps > li.done { opacity: 0.8; }
+.closing-steps p { margin: 4px 0; }
+.ne-pages { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.ne-pages h4, .closing h4 { margin: 14px 0 6px; }
+.vat-boxes tr.total td { font-weight: 600; }
+.ne-adjust input { padding: 4px 8px; }
+@media (max-width: 700px) { .ne-pages { grid-template-columns: 1fr; } }
+.confirm-undo { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(127, 127, 127, 0.06); }
+
 /* Konteringsförslagets ursprung: grön = egen historik, gul = mall, orange = osäkert */
 .proposal { border-left: 4px solid #999; padding: 0.4em 0.8em; margin: 0.5em 0; background: rgba(0, 0, 0, 0.03); }
 .proposal p { margin: 0.25em 0; }

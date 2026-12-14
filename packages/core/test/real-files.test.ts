@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { closingBalances, diffBalances, isVatSettlement, parseSie, sumByAccount, validateSie, vatReport, vatSettlementRows, writeSie } from "../src";
+import { closingBalances, closingSteps, diffBalances, isVatSettlement, neReport, parseSie, sumByAccount, validateSie, vatReport, vatSettlementRows, writeSie } from "../src";
 
 const dir = process.env.SIE_DIR;
 const files = dir ? readdirSync(dir).filter((f) => f.toLowerCase().endsWith(".se")).sort() : [];
@@ -55,4 +55,29 @@ describe.skipIf(!dir)("momsredovisning mot riktiga filer", () => {
       expect(sort(vatSettlementRows(report, refund))).toEqual(sort(booked.rows));
     });
   }
+});
+
+describe.skipIf(!dir)("bokslut och NE mot riktiga filer", () => {
+  it("alla bokslutssteg känns igen som gjorda och NE-bilagan balanserar", () => {
+    const parsed = files.map((f) => parseSie(readFileSync(join(dir!, f))));
+    let previous: Parameters<typeof closingSteps>[0]["vouchers"] = [];
+    for (const file of parsed) {
+      const y = file.years.find((x) => x.index === 0)!;
+      const vouchers = file.vouchers.map((v, i) => ({ id: String(i), ref: v.series + v.number, date: v.date, text: v.text, rows: v.rows.map(({ account, amount }) => ({ account, amount })) }));
+      const opening = new Map(file.openingBalances.filter((b) => b.yearIndex === 0).map((b) => [b.account, b.amount]));
+      const steps = closingSteps({ start: y.start, end: y.end, opening, vouchers, previous });
+      const open = steps.filter((s) => !s.done);
+      // Det enda som saknas är 0,44 kr i årets resultat 2016 (felet finns i originalbokföringen).
+      if (open.length) expect(open.map((s) => [y.start, s.key, s.rows.map((r) => r.amount)])).toEqual([["2016-01-01", "result", [-44, 44]]]);
+      const movements = sumByAccount(vouchers.flatMap((v) => v.rows));
+      const ne = neReport(closingBalances(opening, movements), movements, new Map());
+      expect(ne.warnings).toEqual([]);
+      const f = ne.fields;
+      expect(f.B1 + f.B2 + f.B3 + f.B4 + f.B5 + f.B6 + f.B7 + f.B8 + f.B9).toBe(f.B10 + f.B11 + f.B12 + f.B13 + f.B14 + f.B15 + f.B16);
+      // R11 avviker högst några kronor från bokfört resultat (avrundning per ruta).
+      const booked = -[...movements].filter(([a]) => a >= "3" && a !== "8999").reduce((s, [, v]) => s + v, 0) / 100;
+      expect(Math.abs(f.R11 - booked)).toBeLessThan(3);
+      previous = vouchers;
+    }
+  });
 });
