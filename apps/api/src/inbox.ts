@@ -1,8 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { checkRows, historyDigest, kronorToOre, paymentAccountFor, SOURCES, suggestionRows, TEMPLATE_ACCOUNT_NAMES, templateById, templateCatalog, type HistoryVoucher, type Source } from "@aa/core";
+import { checkRows, sniHint, historyDigest, kronorToOre, paymentAccountFor, SOURCES, suggestionRows, TEMPLATE_ACCOUNT_NAMES, templateById, templateCatalog, type HistoryVoucher, type Source } from "@aa/core";
 import { Hono } from "hono";
 import { canInterpret, InterpretError, interpretDocument, type Interpretation, type Proposal } from "./ai";
 import { store } from "./attachments";
+import { lookupScb, type ScbResult } from "./scb";
 import { canWrite, checkAgainstDb, insertVoucher, role, type NewVoucher, type YearRow } from "./bookkeeping";
 import type { AppEnv, Env } from "./env";
 import { audit, newId, sha256Hex } from "./util";
@@ -180,7 +181,8 @@ async function runInterpretation(env: Env, cid: string, iid: string, userId: str
     const sek = !result.currency || result.currency.toUpperCase() === "SEK";
     const total = result.total_sek ?? (sek ? result.total : null);
     const vat = sek ? result.vat_total : null;
-    result.proposal = makeProposal(result, history, total == null ? null : kronorToOre(total), vat == null ? null : kronorToOre(vat));
+    const scb = await lookupScb(env, result.supplier_orgnr).catch((e) => (console.error("scb", e), null));
+    result.proposal = makeProposal(result, history, total == null ? null : kronorToOre(total), vat == null ? null : kronorToOre(vat), scb);
     await db.batch([
       db
         .prepare(
@@ -210,8 +212,12 @@ async function runInterpretation(env: Env, cid: string, iid: string, userId: str
  * Varifrån förslaget kommer: egen historik, händelsemall (raderna räknas av regelmotorn i webbappen)
  * eller bara Claudes bedömning. Förslag som inte kommer från en mall kontrolleras mot reglerna.
  */
-function makeProposal(r: Interpretation, history: HistoryVoucher[], total: number | null, vat: number | null): Proposal {
-  const template = templateById(r.template_id);
+function makeProposal(r: Interpretation, history: HistoryVoucher[], total: number | null, vat: number | null, scb: ScbResult | null = null): Proposal {
+  const company = scb && "sni" in scb ? scb : null;
+  const hint = sniHint(company?.sni[0]);
+  // Valde Claude ingen mall men branschen pekar ut en enda, används den.
+  let template = templateById(r.template_id);
+  if (!template && !r.suggestion.based_on && hint?.templates.length === 1) template = templateById(hint.templates[0]);
   const level: Proposal["level"] = r.suggestion.based_on ? "history" : template ? "template" : "ai";
   const sources: Source[] = [...(template?.sources ?? [])];
   let checks: string[] = [];
@@ -221,7 +227,14 @@ function makeProposal(r: Interpretation, history: HistoryVoucher[], total: numbe
     for (const s of c.sources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
   }
   if (!sources.some((x) => x.url === SOURCES.bas.url)) sources.push(SOURCES.bas);
+  if (hint && template && hint.templates.length && !hint.templates.includes(template.id)) {
+    const names = hint.templates.map((id) => templateById(id)?.name).filter(Boolean).join(" eller ");
+    checks.push(`SCB anger branschen ${hint.text} (SNI ${hint.code}), som brukar passa ${names}. Kontrollera att mallen stämmer.`);
+  }
+  if (company) sources.push({ title: "SCB: Företagsregistret", url: "https://www.scb.se/vara-tjanster/bestall-data-och-statistik/foretagsregistret/" });
   return {
+    sni: hint ? { code: hint.code, text: hint.text, name: company?.name ?? null } : null,
+    sni_error: scb && "error" in scb ? scb.error : null,
     level,
     template_id: template?.id ?? null,
     payment_account: paymentAccountFor(r.payment, history),

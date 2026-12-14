@@ -47,6 +47,10 @@ export interface Proposal {
   /** Varningar från regelkontrollen av ett förslag som inte kommer från en mall. */
   checks: string[];
   sources: { title: string; url: string }[];
+  /** Leverantörens bransch enligt SCB, om den gick att slå upp. */
+  sni?: { code: string; text: string; name: string | null } | null;
+  /** Varför branschuppslaget misslyckades (visas diskret). */
+  sni_error?: string | null;
 }
 
 const str = { type: ["string", "null"] } as const;
