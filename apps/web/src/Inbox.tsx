@@ -385,6 +385,8 @@ function ProposalInfo({ it, proposal, template, chosen, rules, persons, setPerso
   return (
     <div className={`proposal level-${level}`}>
       <p className="small">{heading}{proposal.level !== "history" && proposal.seller_country && proposal.seller_country !== "SE" ? ` Säljaren finns i ${proposal.seller_country}.` : ""}</p>
+      {proposal.sni && <p className="muted small">Bransch enligt SCB: {proposal.sni.text} (SNI {proposal.sni.code}){proposal.sni.name ? `, ${proposal.sni.name}` : ""}.</p>}
+      {proposal.sni_error && <p className="muted small">Branschen kunde inte hämtas: {proposal.sni_error}.</p>}
       {proposal.level !== "template" && <p className="muted small">{it.suggestion.explanation}</p>}
       {rules?.notes.map((n, i) => <p key={i} className="small">{n}</p>)}
       {rules?.questions.map((q) => (

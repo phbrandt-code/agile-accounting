@@ -83,6 +83,8 @@ export interface Interpretation {
     persons: number | null;
     checks: string[];
     sources: { title: string; url: string }[];
+    sni?: { code: string; text: string; name: string | null } | null;
+    sni_error?: string | null;
   };
   suggestion: { text: string; based_on: string | null; rows: { account: string; debit: number; credit: number }[]; explanation: string };
   warnings: string[];

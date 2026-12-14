@@ -12,6 +12,10 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** Bara för test mot en låtsasserver. */
   ANTHROPIC_BASE_URL?: string;
+  /** Personlig API-nyckel till SCB:s företagsregister (secret). Utan den görs inget branschuppslag. */
+  SCB_API_KEY?: string;
+  /** Bas-URL till SCB:s API, om den behöver ändras (standard https://apiafr.scb.se). */
+  SCB_API_URL?: string;
 }
 
 export interface User {

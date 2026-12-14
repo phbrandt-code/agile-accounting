@@ -72,6 +72,19 @@ npx wrangler secret put ANTHROPIC_API_KEY
 Utan nyckel fungerar kön ändå, men uppgifterna fylls i för hand. Modell: Claude Opus 5.5. En tolkning kostar ungefär
 5 amerikanska cent (omkring 0,50 kr), mest för historiken som skickas med.
 
+Saknas liknande underlag i historiken föreslås konteringen från en händelsemall (`packages/core/src/templates.ts`),
+och beloppen räknas av regelmotorn (`packages/core/src/rules.ts`). Leverantörens bransch (SNI-kod) hämtas från
+SCB:s företagsregister om du har en personlig API-nyckel från [SCB](https://registreraafr.scb.se/):
+
+```sh
+# apps/api/.dev.vars
+SCB_API_KEY=...
+# På Cloudflare:
+npx wrangler secret put SCB_API_KEY
+```
+
+Bara organisationsnummer för juridiska personer slås upp; personnummer skickas aldrig. Svaren sparas i 90 dagar.
+
 ### Ångra senaste verifikationen
 
 Knappen **Ångra** i verifikationslistan backar den senaste verifikationen som registrerats i appen, en i taget bakåt.
