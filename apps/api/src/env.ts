@@ -8,6 +8,10 @@ export interface Env {
   ALLOWED_PERSONAL_NUMBERS: string;
   MOCK_PERSONAL_NUMBER: string;
   MOCK_NAME: string;
+  /** Cloudflare Access: teamets adress, t.ex. https://mitt-team.cloudflareaccess.com */
+  ACCESS_TEAM_DOMAIN?: string;
+  /** Cloudflare Access: applikationens Audience (AUD) Tag. */
+  ACCESS_AUD?: string;
   /** Egen API-nyckel för Claude (secret). Utan den tolkas underlag inte automatiskt. */
   ANTHROPIC_API_KEY?: string;
   /** Bara för test mot en låtsasserver. */

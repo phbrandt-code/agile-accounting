@@ -8,7 +8,10 @@
     "deploy": "npm run build -w @aa/web && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply agile-accounting --local",
     "db:migrate:remote": "wrangler d1 migrations apply agile-accounting --remote",
-    "typecheck": "tsc --noEmit"
+    "db:migrate:prod": "wrangler d1 migrations apply agile-accounting --remote --env production",
+    "deploy:prod": "npm run build -w @aa/web && wrangler deploy --env production",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@aa/core": "*",
