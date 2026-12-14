@@ -8,3 +8,4 @@ export { validateSie, type SieSummary, type SieValidation } from "./sie/validate
 export { writeSie, writeSieText, type WriteOptions } from "./sie/write";
 export * from "./voucher";
 export * from "./suggest";
+export * from "./vat";

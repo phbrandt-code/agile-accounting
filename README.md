@@ -72,6 +72,19 @@ npx wrangler secret put ANTHROPIC_API_KEY
 Utan nyckel fungerar kön ändå, men uppgifterna fylls i för hand. Modell: Claude Opus 5.5. En tolkning kostar ungefär
 5 amerikanska cent (omkring 0,50 kr), mest för historiken som skickas med.
 
+### Moms
+
+Fliken **Moms** tar fram momsdeklarationens rutor för helår, kvartal eller månad, ur saldona på BAS-kontona
+(försäljning 30xx–37xx, omvänd skattskyldighet 44xx/45xx, moms 26xx). Ören stryks i varje ruta och ruta 49 räknas
+från de strukna beloppen, på samma sätt som de momsredovisningar som importerats för 2016–2024.
+
+- **Bokför momsredovisning** nollställer momskontona mot 2650 (moms att betala) eller 1650/2650 (moms att få tillbaka,
+  samma konto som senast) och lägger öresskillnaden på 3740. Har moms bokförts efter redovisningen visas en varning.
+- **Ladda ner fil till Skatteverket** ger en fil i formatet eSKDUpload 6.0 för e-tjänsten Momsdeklaration (lämna via fil).
+
+Kontona kopplas till rutor i `packages/core/src/vat.ts`. Med `SIE_DIR` jämför testerna den beräknade momsredovisningen
+med den bokförda för varje år.
+
 ## Driftsätta på Cloudflare
 
 ```sh

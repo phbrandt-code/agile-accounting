@@ -120,3 +120,14 @@ ul.notice, ul.warning { padding-left: 28px; }
   .review-doc iframe, .review-doc img { height: 45vh; }
 }
 @media (max-width: 600px) { .fields { grid-template-columns: 1fr; } }
+
+/* Moms */
+.vat-result { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); margin: 10px 0; }
+.vat-result strong { font-size: 22px; }
+.vat-result.pay { background: rgba(180, 120, 0, 0.08); }
+.vat-result.refund { background: rgba(26, 127, 55, 0.08); }
+.vat-boxes { width: 100%; border-collapse: collapse; }
+.vat-boxes td, .vat-boxes th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.vat-boxes td:first-child { width: 48px; font-variant-numeric: tabular-nums; }
+.vat-boxes .total td { font-weight: 600; border-top: 2px solid var(--line); }
+.vat h3 { margin: 20px 0 8px; font-size: 16px; }
