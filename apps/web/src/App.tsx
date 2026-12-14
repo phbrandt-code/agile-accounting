@@ -130,6 +130,19 @@ export function App() {
             companyId={companyId}
             yearId={yearId}
             locked={!!year.locked_at}
+            onUndone={async (r) => {
+              setListKey((k) => k + 1);
+              await loadYears();
+              if (r.inboxItemId) {
+                setNotice(`${r.undone} är annullerad av ${r.reversal}. Underlaget ligger i kön igen, så att du kan bokföra det på nytt.`);
+                api<unknown[]>(`/companies/${companyId}/inbox`).then((l) => setInboxCount(l.length));
+                setTab("inbox");
+              } else {
+                setNotice(`${r.undone} är annullerad av ${r.reversal}. Gör om verifikationen nedan.`);
+                setPrefill({ date: r.voucher.date, text: r.voucher.text, rows: r.voucher.rows });
+                setTab("new");
+              }
+            }}
             onCopy={(v: Voucher) => {
               setPrefill({ text: v.text.replace(/^Annullering av \w+: /, ""), rows: v.rows.map((r) => ({ account: r.account, amount_ore: r.amount_ore })) });
               setTab("new");
