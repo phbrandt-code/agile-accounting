@@ -33,7 +33,7 @@ async function member(c: Context<AppEnv>, cid: string) {
 }
 
 /** Sparar filen i R2 och kopplar den till verifikationen. Samma fil två gånger på samma verifikation ignoreras. */
-async function store(c: Context<AppEnv>, cid: string, voucherId: string | null, name: string, bytes: Uint8Array) {
+export async function store(c: Context<AppEnv>, cid: string, voucherId: string | null, name: string, bytes: Uint8Array) {
   const type = contentTypeFor(name);
   if (!type) return { ok: false as const, status: 415, message: `Filtypen stöds inte: ${name}` };
   if (bytes.length === 0) return { ok: false as const, status: 400, message: "Tom fil" };

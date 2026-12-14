@@ -8,6 +8,10 @@ export interface Env {
   ALLOWED_PERSONAL_NUMBERS: string;
   MOCK_PERSONAL_NUMBER: string;
   MOCK_NAME: string;
+  /** Egen API-nyckel för Claude (secret). Utan den tolkas underlag inte automatiskt. */
+  ANTHROPIC_API_KEY?: string;
+  /** Bara för test mot en låtsasserver. */
+  ANTHROPIC_BASE_URL?: string;
 }
 
 export interface User {

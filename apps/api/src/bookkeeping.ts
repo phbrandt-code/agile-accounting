@@ -9,15 +9,15 @@ export const bookkeeping = new Hono<AppEnv>();
 
 type Role = "owner" | "accountant" | "viewer";
 
-async function role(c: Context<AppEnv>, cid: string): Promise<Role | null> {
+export async function role(c: Context<AppEnv>, cid: string): Promise<Role | null> {
   const r = await c.env.DB.prepare("SELECT role FROM memberships WHERE user_id = ? AND company_id = ?").bind(c.get("user").id, cid).first<{ role: Role }>();
   return r?.role ?? null;
 }
-const canWrite = (r: Role | null) => r === "owner" || r === "accountant";
+export const canWrite = (r: Role | null) => r === "owner" || r === "accountant";
 const today = () => new Date().toISOString().slice(0, 10);
 
-interface YearRow { id: string; start_date: string; end_date: string; locked_at: string | null }
-const getYear = (c: Context<AppEnv>, cid: string, yid: string) =>
+export interface YearRow { id: string; start_date: string; end_date: string; locked_at: string | null }
+export const getYear = (c: Context<AppEnv>, cid: string, yid: string) =>
   c.env.DB.prepare("SELECT id, start_date, end_date, locked_at FROM fiscal_years WHERE id = ? AND company_id = ?").bind(yid, cid).first<YearRow>();
 
 // ---------- Kontoplan ----------
@@ -51,10 +51,10 @@ bookkeeping.post("/:cid/accounts", async (c) => {
 
 // ---------- Verifikationer ----------
 
-interface NewVoucher extends DraftVoucher { series?: string }
+export interface NewVoucher extends DraftVoucher { series?: string }
 
 /** Bygger satser som bokför en verifikation med nästa lediga nummer i serien, i samma transaktion. */
-function insertVoucher(c: Context<AppEnv>, cid: string, yid: string, v: NewVoucher, source: "manual" | "suggestion", correctsId: string | null) {
+export function insertVoucher(c: Context<AppEnv>, cid: string, yid: string, v: NewVoucher, source: "manual" | "suggestion", correctsId: string | null) {
   const db = c.env.DB;
   const id = newId();
   const series = (v.series ?? "V").toUpperCase();
@@ -76,7 +76,7 @@ function insertVoucher(c: Context<AppEnv>, cid: string, yid: string, v: NewVouch
   return { id, series, stmts };
 }
 
-async function checkAgainstDb(c: Context<AppEnv>, cid: string, year: YearRow, v: DraftVoucher) {
+export async function checkAgainstDb(c: Context<AppEnv>, cid: string, year: YearRow, v: DraftVoucher) {
   const accounts = await c.env.DB.prepare("SELECT number FROM accounts WHERE company_id = ?").bind(cid).all<{ number: string }>();
   return checkVoucher(v, { year: { start: year.start_date, end: year.end_date, locked: !!year.locked_at }, accounts: new Set(accounts.results.map((a) => a.number)) });
 }

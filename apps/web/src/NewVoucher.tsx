@@ -10,16 +10,33 @@ export interface Prefill { date?: string; text?: string; rows?: { account: strin
  * Formulär för en ny verifikation. Fungerar i mobilen: kontot väljs ur en lista med sökning,
  * underlag kan fotas direkt. Knappen Bokför är aktiv först när debet = kredit.
  */
-export function NewVoucher({ companyId, year, prefill, onDone, onCancel }: { companyId: string; year: Year; prefill?: Prefill; onDone: (msg: string) => void; onCancel: () => void }) {
+export interface VoucherInput { date: string; text: string; rows: { account: string; amount: number; text?: string }[] }
+
+export function NewVoucher({ companyId, year, prefill, onDone, onCancel, onSubmit, heading = "Ny verifikation", allowAttachments = true, extraErrors }: {
+  companyId: string;
+  /** Räkenskapsåret som datumet ska ligga i. Saknas det kan verifikationen inte bokföras. */
+  year: Year | undefined;
+  prefill?: Prefill;
+  onDone: (msg: string) => void;
+  onCancel: () => void;
+  /** Egen bokföring (till exempel från underlagskön). Returnerar meddelandet som visas. */
+  onSubmit?: (v: VoucherInput) => Promise<string>;
+  heading?: string | null;
+  allowAttachments?: boolean;
+  extraErrors?: string[];
+}) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const defaultDate = () => {
     const t = new Date().toISOString().slice(0, 10);
-    return t >= year.start_date && t <= year.end_date ? t : year.end_date;
+    return !year || (t >= year.start_date && t <= year.end_date) ? t : year.end_date;
   };
   const [date, setDate] = useState(prefill?.date ?? defaultDate());
   const [text, setText] = useState(prefill?.text ?? "");
   const [lines, setLines] = useState<Line[]>(
-    prefill?.rows?.map((r) => ({ account: r.account, debet: r.amount_ore > 0 ? sek(r.amount_ore) : "", kredit: r.amount_ore < 0 ? sek(-r.amount_ore) : "", text: "" })) ?? [empty(), empty()],
+    () => {
+      const rows = prefill?.rows?.map((r) => ({ account: r.account, debet: r.amount_ore > 0 ? sek(r.amount_ore) : "", kredit: r.amount_ore < 0 ? sek(-r.amount_ore) : "", text: "" })) ?? [];
+      return rows.length ? [...rows, empty()] : [empty(), empty()];
+    },
   );
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -63,6 +80,12 @@ export function NewVoucher({ companyId, year, prefill, onDone, onCancel }: { com
       .map((l, i) => ({ account: l.account.trim().slice(0, 4), amount: amounts[i] ?? 0, text: l.text }))
       .filter((r) => r.account || r.amount);
     try {
+      if (onSubmit) {
+        onDone(await onSubmit({ date, text, rows }));
+        setBusy(false);
+        return;
+      }
+      if (!year) throw new Error("Det finns inget räkenskapsår för datumet");
       const r = await post<{ ok: boolean; id: string; series: string; number: number }>(`/companies/${companyId}/years/${year.id}/vouchers`, { date, text, rows });
       for (const f of files) await uploadFile(`/companies/${companyId}/vouchers/${r.id}/attachments`, f.name || "kamera.jpg", f);
       onDone(`${r.series}${r.number} är bokförd${files.length ? ` med ${files.length} underlag` : ""}.`);
@@ -74,9 +97,9 @@ export function NewVoucher({ companyId, year, prefill, onDone, onCancel }: { com
 
   return (
     <section className="new-voucher">
-      <h2>Ny verifikation</h2>
+      {heading && <h2>{heading}</h2>}
       <div className="grid2">
-        <label>Datum<input type="date" value={date} min={year.start_date} max={year.end_date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>Datum<input type="date" value={date} min={onSubmit ? undefined : year?.start_date} max={onSubmit ? undefined : year?.end_date} onChange={(e) => setDate(e.target.value)} /></label>
         <label>Text<input value={text} maxLength={200} placeholder="Vad gäller affärshändelsen?" onChange={(e) => setText(e.target.value)} /></label>
       </div>
 
@@ -111,17 +134,18 @@ export function NewVoucher({ companyId, year, prefill, onDone, onCancel }: { com
         </tfoot>
       </table>
 
-      <div className="attachments">
+      {allowAttachments && <div className="attachments">
         <strong className="small">Underlag</strong>
         {files.map((f, i) => <span key={i} className="small">📎 {f.name || "foto"} <button className="link" onClick={() => setFiles(files.filter((_, j) => j !== i))}>✕</button></span>)}
         <label className="button small-button">Välj fil<input type="file" accept="application/pdf,image/*" multiple hidden onChange={(e) => setFiles([...files, ...(e.target.files ?? [])])} /></label>
         <label className="button small-button mobile-only">Fota kvitto<input type="file" accept="image/*" capture="environment" hidden onChange={(e) => setFiles([...files, ...(e.target.files ?? [])])} /></label>
-      </div>
+      </div>}
 
+      {extraErrors && extraErrors.length > 0 && <ul className="warning">{extraErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
       {errors.length > 0 && <ul className="error">{errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
       <p className="muted small">En bokförd verifikation kan inte ändras. Fel rättas med en annullering och en ny verifikation.</p>
       <div className="row">
-        <button className="primary" disabled={!balanced || !text.trim() || busy} onClick={submit}>{busy ? "Bokför …" : "Bokför"}</button>
+        <button className="primary" disabled={!balanced || !text.trim() || busy || (!!extraErrors && extraErrors.length > 0)} onClick={submit}>{busy ? "Bokför …" : "Bokför"}</button>
         <button onClick={onCancel}>Avbryt</button>
       </div>
     </section>
