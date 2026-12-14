@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { closingBalances, diffBalances, parseSie, sumByAccount, validateSie, writeSie } from "../src";
+import { closingBalances, diffBalances, isVatSettlement, parseSie, sumByAccount, validateSie, vatReport, vatSettlementRows, writeSie } from "../src";
 
 const dir = process.env.SIE_DIR;
 const files = dir ? readdirSync(dir).filter((f) => f.toLowerCase().endsWith(".se")).sort() : [];
@@ -39,4 +39,20 @@ describe.skipIf(!dir)("riktiga SIE-filer", () => {
       expect(sum20(curIb)).toBe(sum20(prevUb));
     }
   });
+});
+
+describe.skipIf(!dir)("momsredovisning mot riktiga filer", () => {
+  for (const name of files) {
+    it(`${name}: beräknad momsredovisning = bokförd`, () => {
+      const file = parseSie(readFileSync(join(dir!, name)));
+      const settlements = file.vouchers.filter((v) => isVatSettlement(v.rows) && !v.text.startsWith("Annullering"));
+      if (settlements.length === 0) return;
+      const booked = settlements.at(-1)!;
+      const rows = file.vouchers.filter((v) => !isVatSettlement(v.rows)).flatMap((v) => v.rows);
+      const report = vatReport(rows);
+      const refund = booked.rows.some((r) => r.account === "1650") ? "1650" : "2650";
+      const sort = (r: { account: string; amount: number }[]) => [...r].map(({ account, amount }) => ({ account, amount })).sort((a, b) => a.account.localeCompare(b.account));
+      expect(sort(vatSettlementRows(report, refund))).toEqual(sort(booked.rows));
+    });
+  }
 });

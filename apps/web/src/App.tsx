@@ -7,9 +7,10 @@ import { ImportAttachments } from "./ImportAttachments";
 import { Ledger } from "./Ledger";
 import { Login } from "./Login";
 import { NewVoucher, type Prefill } from "./NewVoucher";
+import { Vat } from "./Vat";
 import { Vouchers } from "./Vouchers";
 
-type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "import";
+type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "import";
 
 export function App() {
   const [user, setUser] = useState<{ name: string } | null | undefined>(undefined);
@@ -106,6 +107,7 @@ export function App() {
         <button className={tab === "new" ? "active" : ""} onClick={() => { setPrefill(undefined); setTab("new"); }} disabled={!year || !!year.locked_at}>Ny verifikation</button>
         <button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")} disabled={!year}>Huvudbok</button>
         <button className={tab === "balances" ? "active" : ""} onClick={() => setTab("balances")} disabled={!year}>Saldon</button>
+        <button className={tab === "vat" ? "active" : ""} onClick={() => setTab("vat")} disabled={!year}>Moms</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Importera</button>
       </nav>
 
@@ -152,6 +154,18 @@ export function App() {
         )}
         {tab === "ledger" && companyId && yearId && <Ledger companyId={companyId} yearId={yearId} />}
         {tab === "balances" && companyId && yearId && <Balances companyId={companyId} yearId={yearId} />}
+        {tab === "vat" && companyId && year && (
+          <Vat
+            key={year.id}
+            companyId={companyId}
+            year={year}
+            onPosted={async (msg) => {
+              setNotice(msg);
+              setListKey((k) => k + 1);
+              await loadYears();
+            }}
+          />
+        )}
         {tab === "import" && (
           <>
             <Import

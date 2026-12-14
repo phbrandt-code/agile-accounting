@@ -4,6 +4,7 @@ import { attachments } from "./attachments";
 import { bookkeeping } from "./bookkeeping";
 import { companies } from "./companies";
 import { inbox } from "./inbox";
+import { vat } from "./vat";
 import type { AppEnv } from "./env";
 
 const app = new Hono<AppEnv>();
@@ -22,6 +23,7 @@ app.route("/api/companies", companies);
 app.route("/api/companies", attachments);
 app.route("/api/companies", bookkeeping);
 app.route("/api/companies", inbox);
+app.route("/api/companies", vat);
 
 app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Finns inte" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
 app.onError((err, c) => {
