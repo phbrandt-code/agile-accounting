@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { scaleRows, suggestionRows } from "@aa/core";
+import { applyTemplate, scaleRows, suggestionRows, templateById, type RuleResult } from "@aa/core";
 import { api, attachmentUrl, parseKr, post, sek, shrinkImage, uploadFile, type InboxItem, type VoucherMatch, type Year } from "./api";
 import { AttachmentViewer } from "./AttachmentViewer";
 import { NewVoucher, type Prefill } from "./NewVoucher";
@@ -183,10 +183,12 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
   const [reason, setReason] = useState("Dubblett");
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(false);
+  const [persons, setPersons] = useState(item.interpretation?.proposal?.persons ? String(item.interpretation.proposal.persons) : "");
 
   useEffect(() => {
     setFields(fieldsOf(item));
     setApplied(fieldsOf(item));
+    setPersons(item.interpretation?.proposal?.persons ? String(item.interpretation.proposal.persons) : "");
   }, [item.interpret_status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const it = item.interpretation;
@@ -200,16 +202,27 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
     api(`/companies/${companyId}/inbox/${item.id}?${q}`).then(setDetail);
   }, [companyId, item.id, item.interpret_status, total, applied.doc_date]);
 
+  // Händelsemall: raderna räknas av regelmotorn när historiken saknar liknande underlag (och alltid för måltidsrepresentation,
+  // där momsavdraget beror på antalet personer).
+  const proposal = it?.proposal;
+  const template = templateById(proposal?.template_id);
+  const useRules = !!template && !!proposal && !!total && (proposal.level === "template" || template.vat === "representation_meal");
+  const nPersons = Number(persons) > 0 ? Math.floor(Number(persons)) : null;
+  const rules: RuleResult | null = useMemo(
+    () => (useRules ? applyTemplate(template!, { date: applied.doc_date || new Date().toISOString().slice(0, 10), total: total!, vat, paymentAccount: proposal!.payment_account, persons: nPersons }) : null),
+    [useRules, template, applied.doc_date, total, vat, proposal, nPersons],
+  );
+
   // Förslaget räknas om när totalbelopp eller moms rättas.
   const prefill: Prefill = useMemo(() => {
-    let rows = it ? suggestionRows(it.suggestion.rows) : [];
-    if (rows.length && total && (total !== item.total_ore || vat !== item.vat_ore)) rows = scaleRows(rows, total, vat);
+    let rows = rules ? rules.rows : it ? suggestionRows(it.suggestion.rows) : [];
+    if (!rules && rows.length && total && (total !== item.total_ore || vat !== item.vat_ore)) rows = scaleRows(rows, total, vat);
     return {
       date: applied.doc_date || undefined,
       text: it?.suggestion.text ?? (applied.supplier ? `${applied.supplier}${applied.description ? `, ${applied.description}` : ""}` : ""),
       rows: rows.map((r) => ({ account: r.account, amount_ore: r.amount })),
     };
-  }, [it, applied, total, vat, item.total_ore, item.vat_ore]);
+  }, [it, rules, applied, total, vat, item.total_ore, item.vat_ore]);
 
   const year = years.find((y) => applied.doc_date >= y.start_date && applied.doc_date <= y.end_date);
   const blockers = [
@@ -297,7 +310,9 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
           )}
 
           <h3>2. Kontering</h3>
-          {it && (
+          {it && proposal ? (
+            <ProposalInfo it={it} proposal={proposal} templateName={template?.name ?? null} rules={rules} persons={persons} setPersons={setPersons} />
+          ) : it && (
             <p className="muted small">
               {it.suggestion.based_on ? <>Förslaget bygger på <strong>{it.suggestion.based_on}</strong>. </> : null}
               {it.suggestion.explanation}
@@ -343,5 +358,45 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
       </div>
       {zoom && <AttachmentViewer companyId={companyId} title={item.supplier ?? "Underlag"} files={[file]} onClose={() => setZoom(false)} />}
     </section>
+  );
+}
+
+type Interp = NonNullable<InboxItem["interpretation"]>;
+
+/**
+ * Varifrån konteringsförslaget kommer och hur säkert det är: egen historik (grön), händelsemall (gul)
+ * eller bara Claudes bedömning (orange). Regler som slagit till, frågor och länkar till källorna visas här.
+ */
+function ProposalInfo({ it, proposal, templateName, rules, persons, setPersons }: {
+  it: Interp; proposal: NonNullable<Interp["proposal"]>; templateName: string | null; rules: RuleResult | null;
+  persons: string; setPersons: (v: string) => void;
+}) {
+  const warnings = [...proposal.checks, ...(rules?.warnings ?? [])];
+  const level = warnings.length || (rules?.questions.length ?? 0) ? "uncertain" : proposal.level;
+  const heading =
+    proposal.level === "history" ? <>Som tidigare: bygger på <strong>{it.suggestion.based_on}</strong>.</>
+    : proposal.level === "template" ? <>Ny typ av händelse. Förslaget följer mallen <strong>{templateName}</strong>.</>
+    : <>Inget liknande i historiken och ingen mall passar. Kontrollera kontona noga.</>;
+  const sources = [...(rules?.sources ?? []), ...proposal.sources].filter((s, i, a) => a.findIndex((x) => x.url === s.url) === i);
+  return (
+    <div className={`proposal level-${level}`}>
+      <p className="small">{heading}{proposal.level !== "history" && proposal.seller_country && proposal.seller_country !== "SE" ? ` Säljaren finns i ${proposal.seller_country}.` : ""}</p>
+      {proposal.level !== "template" && <p className="muted small">{it.suggestion.explanation}</p>}
+      {rules?.notes.map((n, i) => <p key={i} className="small">{n}</p>)}
+      {rules?.questions.map((q) => (
+        <label key={q.id} className="small question">{q.text}
+          <input type="number" min={1} inputMode="numeric" value={persons} onChange={(e) => setPersons(e.target.value)} style={{ width: "5em" }} />
+        </label>
+      ))}
+      {rules && !rules.questions.length && persons && (
+        <label className="small question">Antal personer
+          <input type="number" min={1} inputMode="numeric" value={persons} onChange={(e) => setPersons(e.target.value)} style={{ width: "5em" }} />
+        </label>
+      )}
+      {warnings.map((w, i) => <p key={i} className="warning small">⚠ {w}</p>)}
+      {sources.length > 0 && (
+        <p className="small sources">Källor: {sources.map((s, i) => <span key={s.url}>{i > 0 && " · "}<a href={s.url} target="_blank" rel="noopener">{s.title}</a></span>)}</p>
+      )}
+    </div>
   );
 }

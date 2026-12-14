@@ -23,6 +23,9 @@ export interface Interpretation {
   description: string;
   payment: "kort" | "betald" | "obetald_faktura" | "okänd";
   reverse_charge: boolean;
+  seller_country: string | null;
+  template_id: string | null;
+  persons: number | null;
   suggestion: {
     text: string;
     based_on: string | null;
@@ -30,6 +33,20 @@ export interface Interpretation {
     explanation: string;
   };
   warnings: string[];
+  /** Lagts till av servern efter tolkningen: varifrån förslaget kommer och vad regelmotorn kom fram till. */
+  proposal?: Proposal;
+}
+
+export interface Proposal {
+  /** history = bygger på egen verifikation, template = händelsemall + regelmotor, ai = bara Claudes bedömning. */
+  level: "history" | "template" | "ai";
+  template_id: string | null;
+  payment_account: string;
+  seller_country: string | null;
+  persons: number | null;
+  /** Varningar från regelkontrollen av ett förslag som inte kommer från en mall. */
+  checks: string[];
+  sources: { title: string; url: string }[];
 }
 
 const str = { type: ["string", "null"] } as const;
@@ -40,7 +57,7 @@ const SCHEMA = {
   additionalProperties: false,
   required: [
     "document_type", "supplier", "supplier_orgnr", "invoice_number", "date", "due_date", "currency", "total", "total_sek",
-    "vat_total", "vat_lines", "description", "payment", "reverse_charge", "suggestion", "warnings",
+    "vat_total", "vat_lines", "description", "payment", "reverse_charge", "seller_country", "template_id", "persons", "suggestion", "warnings",
   ],
   properties: {
     document_type: { type: "string", enum: ["kvitto", "faktura", "kreditfaktura", "påminnelse", "annat"] },
@@ -65,6 +82,9 @@ const SCHEMA = {
     description: { type: "string", description: "Kort beskrivning på svenska av vad som köpts" },
     payment: { type: "string", enum: ["kort", "betald", "obetald_faktura", "okänd"] },
     reverse_charge: { type: "boolean", description: "Omvänd skattskyldighet (t.ex. tjänst från företag i annat EU-land)" },
+    seller_country: { ...str, description: "Säljarens land som ISO-kod (SE, IE, US …), från adress eller VAT-nummer" },
+    template_id: { ...str, description: "Id för den händelsemall som passar bäst, eller null om ingen passar" },
+    persons: { ...num, description: "Antal personer om det framgår av underlaget (representation), annars null" },
     suggestion: {
       type: "object",
       additionalProperties: false,
@@ -103,13 +123,19 @@ Regler för förslaget:
 - Använd konton ur företagets kontoplan nedan. Behövs ett konto som inte finns där, skriv det i warnings.
 - Köp av tjänster från företag i andra EU-länder utan svensk moms bokförs med omvänd skattskyldighet, på samma sätt som i historiken.
 - Är underlaget i utländsk valuta och SEK-belopp saknas, föreslå bokföring i SEK om historiken visar hur sådana köp brukar bokföras och skriv en varning om att beloppet måste kontrolleras mot betalningen.
-- Är underlaget en påminnelse, en kopia eller en kreditfaktura, säg det i warnings.`;
+- Är underlaget en påminnelse, en kopia eller en kreditfaktura, säg det i warnings.
+
+3. Välj händelsemall. Välj alltid den mall i listan "Händelsemallar" som bäst beskriver affärshändelsen och ange dess id i template_id,
+även när du hittar en liknande tidigare verifikation. Ta hänsyn till säljarens land: en säljare i ett annat EU-land som inte tar ut svensk moms
+ska ha en EU-mall, en säljare utanför EU en mall för utanför EU. Passar ingen mall, ange null.
+Finns ingen liknande tidigare verifikation ska förslaget följa mallens konton. Momsen och beloppsgränserna räknas sedan om av en regelmotor.`;
 
 export interface InterpretContext {
   companyName: string;
   companyForm: string;
   accounts: string; // "1930 Företagskonto\n2018 Övriga egna insättningar\n…"
   history: string; // historyDigest(...)
+  templates: string; // templateCatalog()
 }
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
@@ -143,6 +169,9 @@ export async function interpretDocument(
 
 Kontoplan (konton företaget använder):
 ${ctx.accounts}
+
+Händelsemallar (id: namn [konto, momsbehandling] (nyckelord)):
+${ctx.templates}
 
 Tidigare verifikationer, nyast först (D = debet, K = kredit, [säljare] om den är känd):
 ${ctx.history || "(ingen historik ännu)"}`;
