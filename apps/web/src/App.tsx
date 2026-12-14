@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api, post, sek, type Company, type Voucher, type Year } from "./api";
 import { Balances } from "./Balances";
 import { Import } from "./Import";
+import { Inbox } from "./Inbox";
 import { ImportAttachments } from "./ImportAttachments";
 import { Ledger } from "./Ledger";
 import { Login } from "./Login";
 import { NewVoucher, type Prefill } from "./NewVoucher";
 import { Vouchers } from "./Vouchers";
 
-type Tab = "vouchers" | "new" | "ledger" | "balances" | "import";
+type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "import";
 
 export function App() {
   const [user, setUser] = useState<{ name: string } | null | undefined>(undefined);
@@ -20,6 +21,7 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [prefill, setPrefill] = useState<Prefill | undefined>();
   const [listKey, setListKey] = useState(0);
+  const [inboxCount, setInboxCount] = useState<number | null>(null);
 
   const loadUser = useCallback(() => {
     api("/auth/me").then(setUser, () => setUser(null));
@@ -45,6 +47,9 @@ export function App() {
   useEffect(() => {
     loadYears();
   }, [loadYears]);
+  useEffect(() => {
+    if (companyId) api<unknown[]>(`/companies/${companyId}/inbox`).then((l) => setInboxCount(l.length), () => setInboxCount(null));
+  }, [companyId]);
 
   if (user === undefined) return <p className="muted pad">Laddar …</p>;
   if (user === null) return <Login onLogin={loadUser} />;
@@ -67,7 +72,7 @@ export function App() {
         <button className="link" onClick={() => post("/auth/logout").then(() => setUser(null))}>Logga ut</button>
       </header>
 
-      {years.length > 0 && (
+      {years.length > 0 && tab !== "inbox" && (
         <nav className="years" aria-label="Räkenskapsår">
           {years.map((y) => (
             <button key={y.id} className={y.id === yearId ? "active" : ""} onClick={() => setYearId(y.id)}>
@@ -77,7 +82,7 @@ export function App() {
         </nav>
       )}
 
-      {year && (
+      {year && tab !== "inbox" && (
         <div className="summary">
           <div><span className="muted small">Räkenskapsår</span><br />{year.start_date} – {year.end_date}{year.locked_at && <span className="badge">låst</span>}</div>
           <div><span className="muted small">Verifikationer</span><br />{year.voucher_count}</div>
@@ -94,6 +99,9 @@ export function App() {
       )}
 
       <nav className="tabs">
+        <button className={tab === "inbox" ? "active" : ""} onClick={() => setTab("inbox")} disabled={!companyId}>
+          Att bokföra{inboxCount ? <span className="count">{inboxCount}</span> : null}
+        </button>
         <button className={tab === "vouchers" ? "active" : ""} onClick={() => setTab("vouchers")} disabled={!year}>Verifikationer</button>
         <button className={tab === "new" ? "active" : ""} onClick={() => { setPrefill(undefined); setTab("new"); }} disabled={!year || !!year.locked_at}>Ny verifikation</button>
         <button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")} disabled={!year}>Huvudbok</button>
@@ -103,6 +111,17 @@ export function App() {
 
       {notice && <p className="notice" role="status" onClick={() => setNotice("")}>{notice}</p>}
       <main>
+        {tab === "inbox" && companyId && (
+          <Inbox
+            companyId={companyId}
+            years={years}
+            onCount={setInboxCount}
+            onPosted={() => {
+              setListKey((k) => k + 1);
+              loadYears();
+            }}
+          />
+        )}
         {tab === "vouchers" && companyId && yearId && year && (
           <Vouchers
             key={listKey}

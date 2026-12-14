@@ -3,6 +3,7 @@ import { auth, requireUser } from "./auth";
 import { attachments } from "./attachments";
 import { bookkeeping } from "./bookkeeping";
 import { companies } from "./companies";
+import { inbox } from "./inbox";
 import type { AppEnv } from "./env";
 
 const app = new Hono<AppEnv>();
@@ -13,13 +14,14 @@ app.use("/api/*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
 });
 
-app.get("/api/health", (c) => c.json({ ok: true, bankid: c.env.BANKID_MODE }));
+app.get("/api/health", (c) => c.json({ ok: true, bankid: c.env.BANKID_MODE, ai: !!c.env.ANTHROPIC_API_KEY }));
 app.route("/api/auth", auth);
 app.use("/api/companies/*", requireUser);
 app.use("/api/companies", requireUser);
 app.route("/api/companies", companies);
 app.route("/api/companies", attachments);
 app.route("/api/companies", bookkeeping);
+app.route("/api/companies", inbox);
 
 app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Finns inte" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
 app.onError((err, c) => {

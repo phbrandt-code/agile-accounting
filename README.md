@@ -47,6 +47,31 @@ nummer (`V12.pdf`, `V12_2.jpg`). Ett årtal i zip-filens namn (`Kvitton_2017_…
 Ett underlag kan också läggas till direkt på en verifikation, med fil eller mobilkamera.
 Underlag sparas i R2 och kan inte tas bort eller ändras. Gemet i verifikationslistan öppnar underlaget.
 
+### Underlag att bokföra (kö med konteringsförslag)
+
+Fliken **Att bokföra** är en kö med kvitton och fakturor som väntar. Ladda upp filer eller fota ett kvitto med mobilen.
+Varje underlag tolkas av Claude (datum, leverantör, belopp, moms) som också föreslår kontering utifrån hur
+liknande underlag har bokförts tidigare. Sedan bokförs kön ett underlag i taget, i datumordning:
+
+1. **Kontrollera underlaget**: dokumentet visas bredvid de tolkade uppgifterna. Rätta det som är fel.
+   Ändras belopp eller moms räknas förslaget om. Finns redan en verifikation med samma belopp och närliggande datum
+   visas den, och underlaget kan kopplas till den i stället (till exempel en faktura som bokfördes utan underlag).
+2. **Kontering**: förslaget kan ändras som en vanlig verifikation och bokförs med underlaget kopplat.
+
+Underlag som inte ska bokföras kan avvisas (dubblett, privat utgift med mera). Filen sparas ändå och kan läggas tillbaka i kön.
+
+Tolkningen använder din egen API-nyckel från Anthropic. Lägg den aldrig i koden:
+
+```sh
+# Lokalt: skapa apps/api/.dev.vars (ignoreras av git) med raden
+ANTHROPIC_API_KEY=sk-ant-...
+# På Cloudflare:
+npx wrangler secret put ANTHROPIC_API_KEY
+```
+
+Utan nyckel fungerar kön ändå, men uppgifterna fylls i för hand. Modell: Claude Opus 5.5. En tolkning kostar ungefär
+5 amerikanska cent (omkring 0,50 kr), mest för historiken som skickas med.
+
 ## Driftsätta på Cloudflare
 
 ```sh

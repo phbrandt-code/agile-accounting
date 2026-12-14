@@ -57,3 +57,66 @@ export function parseKr(text: string): number | null {
   const v = Number(kr) * 100 + Number(ore.padEnd(2, "0"));
   return neg ? -v : v;
 }
+
+export interface Interpretation {
+  document_type: string;
+  supplier: string | null;
+  invoice_number: string | null;
+  date: string | null;
+  due_date: string | null;
+  currency: string | null;
+  total: number | null;
+  total_sek: number | null;
+  vat_total: number | null;
+  vat_lines: { rate: number; vat: number; net: number }[];
+  description: string;
+  payment: string;
+  reverse_charge: boolean;
+  suggestion: { text: string; based_on: string | null; rows: { account: string; debit: number; credit: number }[]; explanation: string };
+  warnings: string[];
+}
+
+export interface InboxItem {
+  id: string;
+  attachment_id: string;
+  status: "open" | "posted" | "linked" | "rejected";
+  interpret_status: "pending" | "running" | "done" | "failed" | "skipped";
+  interpret_error: string | null;
+  doc_type: string | null;
+  doc_date: string | null;
+  supplier: string | null;
+  invoice_no: string | null;
+  description: string | null;
+  currency: string | null;
+  total_ore: number | null;
+  vat_ore: number | null;
+  interpretation: Interpretation | null;
+  voucher_ref: string | null;
+  reject_reason: string | null;
+  created_at: string;
+  file_name: string;
+  content_type: string;
+}
+
+export interface VoucherMatch { id: string; series: string; number: number; date: string; text: string; year: string; attachment_count: number }
+
+/**
+ * Förminskar stora foton innan uppladdning (mobilkameror ger ofta 4–12 MB).
+ * Längsta sidan blir högst 2400 px, vilket räcker för att läsa ett kvitto.
+ */
+export async function shrinkImage(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 2_500_000) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
