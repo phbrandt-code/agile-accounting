@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, post, sek, type Company, type Year } from "./api";
 import { Balances } from "./Balances";
 import { Import } from "./Import";
+import { ImportAttachments } from "./ImportAttachments";
 import { Login } from "./Login";
 import { Vouchers } from "./Vouchers";
 
@@ -92,13 +93,16 @@ export function App() {
         {tab === "vouchers" && companyId && yearId && <Vouchers companyId={companyId} yearId={yearId} />}
         {tab === "balances" && companyId && yearId && <Balances companyId={companyId} yearId={yearId} />}
         {tab === "import" && (
-          <Import
-            companyId={companyId}
-            onDone={async (cid) => {
-              await loadCompanies(cid);
-              await loadYears();
-            }}
-          />
+          <>
+            <Import
+              companyId={companyId}
+              onDone={async (cid) => {
+                await loadCompanies(cid);
+                await loadYears();
+              }}
+            />
+            {companyId && years.length > 0 && <ImportAttachments companyId={companyId} years={years} onDone={loadYears} />}
+          </>
         )}
       </main>
     </div>

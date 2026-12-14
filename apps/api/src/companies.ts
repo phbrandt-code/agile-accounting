@@ -88,13 +88,21 @@ companies.get("/:cid/years/:yid/vouchers", member, async (c) => {
   )
     .bind(yid)
     .all<{ voucher_id: string }>();
+  const files = await c.env.DB.prepare(
+    `SELECT a.id, a.voucher_id, a.file_name, a.content_type FROM attachments a JOIN vouchers v ON v.id = a.voucher_id
+     WHERE v.fiscal_year_id = ? ORDER BY a.file_name`,
+  )
+    .bind(yid)
+    .all<{ id: string; voucher_id: string; file_name: string; content_type: string }>();
+  const filesByVoucher = new Map<string, unknown[]>();
+  for (const f of files.results) filesByVoucher.set(f.voucher_id, [...(filesByVoucher.get(f.voucher_id) ?? []), f]);
   const byVoucher = new Map<string, unknown[]>();
   for (const r of rows.results) {
     const list = byVoucher.get(r.voucher_id) ?? [];
     list.push(r);
     byVoucher.set(r.voucher_id, list);
   }
-  return c.json(vouchers.results.map((v) => ({ ...v, rows: byVoucher.get(v.id) ?? [] })));
+  return c.json(vouchers.results.map((v) => ({ ...v, rows: byVoucher.get(v.id) ?? [], attachments: filesByVoucher.get(v.id) ?? [] })));
 });
 
 /** Saldolista: IB, period och UB per konto, uppdelat i balans- och resultaträkning. */

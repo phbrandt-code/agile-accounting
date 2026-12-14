@@ -63,3 +63,12 @@ h2, h3 { margin: 20px 0 8px; }
   body { font-size: 14px; }
   th, td { padding: 6px 4px; }
 }
+
+td.clip { width: 2.5em; text-align: center; }
+td.clip a { text-decoration: none; }
+.attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.attachments a.file { color: var(--accent); }
+.small-button { padding: 6px 10px; font-size: 13px; }
+.mobile-only { display: none; }
+@media (pointer: coarse) { .mobile-only { display: inline-block; } }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }

@@ -40,6 +40,13 @@ SIE_DIR="D:/BokföringsApp/SE-filer" npm test -w @aa/core
 Testet kontrollerar varje fil (balans, UB, RES), att export och ny import ger samma innehåll,
 och att varje års IB stämmer med föregående års UB.
 
+### Underlag
+
+Under **Importera > Importera underlag** kan du välja zip-filer eller lösa filer där filnamnet är verifikationens
+nummer (`V12.pdf`, `V12_2.jpg`). Ett årtal i zip-filens namn (`Kvitton_2017_….zip`) väljer räkenskapsåret.
+Ett underlag kan också läggas till direkt på en verifikation, med fil eller mobilkamera.
+Underlag sparas i R2 och kan inte tas bort eller ändras. Gemet i verifikationslistan öppnar underlaget.
+
 ## Driftsätta på Cloudflare
 
 ```sh
