@@ -136,3 +136,16 @@ Endast personnummer i `ALLOWED_PERSONAL_NUMBERS` får logga in.
 - Originalfiler (SIE, underlag) sparas i R2 med SHA-256.
 - Varje rad med bokföringsdata bär `company_id`, och varje anrop kontrollerar medlemskap i företaget.
   Det gör att fler användare och företag kan läggas till senare.
+
+## Årsbokslut, NE-bilaga och SRU
+
+Fliken **Bokslut** visar årets bokslutssteg i ordning, utifrån hur förra året stängdes:
+nollställning av eget kapital (2011–2099 → 2010), återföring av förra årets periodiseringar,
+momsredovisning, årets periodiseringar (förra årets belopp som förslag) och årets resultat (8999 → 2099).
+Gjorda steg känns igen, även när de har rättats med annulleringar.
+
+NE-bilagan räknas fram ur saldona (BAS kopplingstabell för NE, förenklat årsbokslut), i hela kronor.
+Skattemässiga justeringar på sida 2 sparas per år (tabell `tax_returns`); underskott (R48) och
+schablonavdrag (R43) förs över som förval till nästa år (R24 och R40). Filerna INFO.SRU och
+BLANKETTER.SRU (ISO 8859-1) laddas upp i Skatteverkets e-tjänst Filöverföring. Fältkoderna följer
+Skatteverkets fältförteckning för NE 2025P4/2026P4.

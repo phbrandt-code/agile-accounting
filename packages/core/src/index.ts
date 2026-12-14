@@ -9,5 +9,8 @@ export { writeSie, writeSieText, type WriteOptions } from "./sie/write";
 export * from "./voucher";
 export * from "./suggest";
 export * from "./vat";
+export * from "./closing";
+export * from "./ne";
+export * from "./sru";
 export * from "./templates";
 export * from "./rules";
