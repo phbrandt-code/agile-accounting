@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeVouchers, closingSteps, encodeLatin1, neFieldFor, neFormCode, neReport, neSchablon, neSruFields, sruBlanketter, sruId, sruInfo } from "../src";
+import { activeVouchers, closingSteps, neCarryForward, nePrevTaxYear, neTaxYear, encodeLatin1, neFieldFor, neFormCode, neReport, neSchablon, neSruFields, sruBlanketter, sruId, sruInfo } from "../src";
 
 const v = (ref: string, date: string, text: string, rows: [string, number][], corrects: string | null = null) => ({
   id: ref, ref, date, text, corrects, rows: rows.map(([account, amount]) => ({ account, amount })),
@@ -115,5 +115,25 @@ describe("SRU-filer", () => {
       ].join("\n"),
     );
     expect([...encodeLatin1("Gö€")]).toEqual([71, 0xf6, 63]);
+  });
+});
+
+describe("förval från inlämnad NE", () => {
+  const prev = neReport(new Map(), new Map([["4000", 1000000]]), new Map(), { R24: 5000 }); // förlust 10 000 + 5 000
+  it("använder appens NE för förra året om inget är inlämnat", () => {
+    expect(prev.fields.R48).toBe(15000);
+    expect(neCarryForward(prev, null)).toEqual({ defaults: { R24: 15000, R40: 0 }, source: { R24: "app", R40: "app" } });
+  });
+  it("inlämnat belopp går före appens beräkning", () => {
+    expect(neCarryForward(prev, { taxYear: 2024, R48: 14707, R43: null })).toEqual({ defaults: { R24: 14707, R40: 0 }, source: { R24: "filed", R40: "app" } });
+    expect(neCarryForward(null, { taxYear: 2025, R48: 0, R43: 1200 }).source).toEqual({ R24: "filed", R40: "filed" });
+  });
+  it("första året utan inlämnat ger noll", () => {
+    expect(neCarryForward(null, undefined)).toEqual({ defaults: { R24: 0, R40: 0 }, source: { R24: "none", R40: "none" } });
+  });
+  it("räknar beskattningsår, även för brutet räkenskapsår", () => {
+    expect(neTaxYear("2024-12-31")).toBe(2024);
+    expect(nePrevTaxYear("2025-01-01")).toBe(2024);
+    expect(nePrevTaxYear("2024-07-01")).toBe(2024);
   });
 });
