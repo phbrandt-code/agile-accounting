@@ -105,6 +105,21 @@ från de strukna beloppen, på samma sätt som de momsredovisningar som importer
 Kontona kopplas till rutor i `packages/core/src/vat.ts`. Med `SIE_DIR` jämför testerna den beräknade momsredovisningen
 med den bokförda för varje år.
 
+### Årsöppning
+
+**Nytt räkenskapsår** skapar året med ingående balanser = förra årets utgående och öppnar fliken **Årsöppning**.
+Där föreslås årets första verifikationer, utifrån förra årets bokslut och hur tidigare år har öppnats
+(`packages/core/src/opening.ts`):
+
+- **Nollställ eget kapital**: ingående saldon på 2011–2099 (uttag, insättningar, årets resultat) förs till 2010.
+- **Återför periodiseringar**: ingående saldo på 17xx/29xx vänds mot samma konton som förra årets periodiseringar på
+  bokslutsdagen. Annars används motkontot från den senaste periodiseringen på kontot, något tidigare år.
+
+Förslagen kan ändras och bokförs tillsammans. Ändras förra året efteråt (sena periodiseringar, årets resultat) visar fliken
+vilka konton som skiljer sig, och **Uppdatera ingående balanser** hämtar dem på nytt (sparas i behandlingshistoriken).
+Därefter föreslås bara skillnaden, som ett tillägg. Mot de riktiga SIE-filerna ger förslagen för 2017–2024 samma
+verifikationer som bokfördes i Bokio (eget kapital på öret när).
+
 ## Driftsätta på Cloudflare
 
 Produktion beskrivs av `env.production` i `apps/api/wrangler.jsonc`. Kör från repots rot:

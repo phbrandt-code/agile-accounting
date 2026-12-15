@@ -7,6 +7,7 @@ import { bookkeeping } from "./bookkeeping";
 import { closing } from "./closing";
 import { companies } from "./companies";
 import { inbox } from "./inbox";
+import { opening } from "./opening";
 import { vat } from "./vat";
 import type { AppEnv } from "./env";
 
@@ -33,6 +34,7 @@ app.route("/api/companies", bookkeeping);
 app.route("/api/companies", inbox);
 app.route("/api/companies", vat);
 app.route("/api/companies", closing);
+app.route("/api/companies", opening);
 
 app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Finns inte" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
 app.onError((err, c) => {
