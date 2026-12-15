@@ -123,7 +123,12 @@ export function Opening({ companyId, year, onPosted, onGoYear }: { companyId: st
               <button className="link" onClick={() => onGoYear(data.previous!.start)}>bokslutet {prevYear}</button> och uppdatera sedan ingående balanser här.
             </p>
           )}
-          {data.previous.unbookedResult !== 0 && data.previous.resultBooked && (
+          {data.previous.unbookedResult !== 0 && data.previous.resultBooked && Math.abs(data.previous.unbookedResult) < 100 && (
+            <p className="muted small">
+              Notering: utgående balanser {prevYear} skiljer sig med {sek(Math.abs(data.previous.unbookedResult))} kr (öresdifferens mellan bokfört resultat på 8999 och resultatkontona).
+            </p>
+          )}
+          {data.previous.unbookedResult !== 0 && data.previous.resultBooked && Math.abs(data.previous.unbookedResult) >= 100 && (
             <p className="warning small">
               Utgående balanser {prevYear} går inte jämnt ut: tillgångar och skulder plus eget kapital skiljer sig med {sek(Math.abs(data.previous.unbookedResult))} kr. Det bokförda resultatet
               (8999) stämmer inte med resultatkontona. Se{" "}
