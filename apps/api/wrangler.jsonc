@@ -22,9 +22,10 @@
     }
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "agile-accounting-files" }],
-  // Klientcertifikat för BankID. Laddas upp med:
-  //   npx wrangler mtls-certificate upload --cert bankid-test.pem --key bankid-test.key --name bankid-test
-  // och avkommenteras sedan med certifikatets id.
+  // BankID: lokalt går anropen via reläet (BANKID_RELAY_URL i .dev.vars), se README, BankID.
+  // Klientcertifikat för anrop direkt från Cloudflare laddas upp med
+  //   npx wrangler mtls-certificate upload --cert .bankid/test-client.crt.pem --key .bankid/test-client.key.pem --name bankid-test
+  // och läggs in med certifikatets id (under env.production för produktion):
   // "mtls_certificates": [{ "binding": "BANKID_CERT", "certificate_id": "<id>" }],
   "vars": {
     // "mock" = låtsas-BankID för lokal utveckling, "test" = BankID:s testmiljö, "prod" = riktigt BankID

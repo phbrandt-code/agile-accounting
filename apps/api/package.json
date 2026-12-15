@@ -10,6 +10,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply agile-accounting --remote",
     "db:migrate:prod": "wrangler d1 migrations apply agile-accounting --remote --env production",
     "deploy:prod": "npm run build -w @aa/web && wrangler deploy --env production",
+    "bankid:testcert": "node ../../tools/bankid/testcert.mjs",
+    "bankid:relay": "node ../../tools/bankid/relay.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

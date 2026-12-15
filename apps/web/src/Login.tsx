@@ -5,6 +5,14 @@ import { post, api } from "./api";
 const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /**
+ * Länk som startar BankID-appen på samma enhet. BankID rekommenderar https-länken
+ * på mobiler och bankid:/// på datorer. redirect=null betyder att appen inte ska
+ * öppna någon sida efteråt; användaren går själv tillbaka till webbläsaren.
+ */
+const autoStartLink = (token: string) =>
+  isMobile() ? `https://app.bankid.com/?autostarttoken=${token}&redirect=null` : `bankid:///?autostarttoken=${token}&redirect=null`;
+
+/**
  * Inloggning med BankID.
  * Dator: animerad QR-kod som hämtas från servern varje sekund.
  * Mobil: knapp som öppnar BankID-appen på samma enhet.
@@ -26,7 +34,7 @@ export function Login({ onLogin }: { onLogin: () => void }) {
       setAutoStart(sameDevice ? r.autoStartToken : null);
       setMode(r.mode);
       if (sameDevice && r.mode !== "mock") {
-        window.location.href = `bankid:///?autostarttoken=${r.autoStartToken}&redirect=null`;
+        window.location.href = autoStartLink(r.autoStartToken);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -113,10 +121,11 @@ export function Login({ onLogin }: { onLogin: () => void }) {
           {!autoStart && <canvas ref={canvas} aria-label="QR-kod för BankID" />}
           {!autoStart && <p>Öppna BankID-appen och skanna QR-koden.</p>}
           {autoStart && mode !== "mock" && (
-            <a className="button primary" href={`bankid:///?autostarttoken=${autoStart}&redirect=null`}>Öppna BankID</a>
+            <a className="button primary" href={autoStartLink(autoStart)}>Öppna BankID</a>
           )}
           <p aria-live="polite">{message}</p>
           {mode === "mock" && <p className="muted">Låtsasläge: inloggningen godkänns automatiskt efter några sekunder.</p>}
+          {mode === "test" && <p className="muted">BankID:s testmiljö: använd ett test-BankID, inte ditt riktiga.</p>}
           <button onClick={cancel}>Avbryt</button>
         </div>
       )}

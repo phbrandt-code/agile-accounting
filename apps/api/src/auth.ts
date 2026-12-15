@@ -108,6 +108,23 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 function bankIdFailure(c: { json: (b: unknown, s: 502) => Response }, e: unknown) {
   const err = e instanceof BankIdError ? e : new BankIdError(500, "internal", String(e));
   console.error(err.message);
-  const message = err.errorCode === "alreadyInProgress" ? "En inloggning pågår redan. Försök igen." : "Det gick inte att kontakta BankID. Försök igen.";
+  const message = failureMessage(err.errorCode);
   return c.json({ status: "failed", message, errorCode: err.errorCode }, 502);
+}
+
+function failureMessage(errorCode: string): string {
+  switch (errorCode) {
+    case "alreadyInProgress":
+      return "En inloggning pågår redan för det här personnumret. Försök igen.";
+    case "serverNotTrusted":
+      return "Cloudflare godtar inte BankID:s servercertifikat. Använd BankID-reläet (se README, BankID).";
+    case "noCertificate":
+      return "Klientcertifikatet för BankID saknas på servern (se README, BankID).";
+    case "relayUnauthorized":
+      return "BankID-reläet nekade anropet: fel BANKID_RELAY_SECRET.";
+    case "unreachable":
+      return "Det gick inte att nå BankID. Kör BankID-reläet? (se README, BankID)";
+    default:
+      return "Det gick inte att kontakta BankID. Försök igen.";
+  }
 }

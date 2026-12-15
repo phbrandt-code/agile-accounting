@@ -140,26 +140,79 @@ Workern kontrollerar då Access-token (`Cf-Access-Jwt-Assertion`) på varje anro
 
 ## BankID
 
-Appen använder BankID:s RP-API version 6.0 direkt från Workern. API:et kräver ett klientcertifikat (mTLS).
+Appen använder BankID:s RP-API version 6.0. Tre lägen styrs av `BANKID_MODE`:
 
-1. **Låtsasläge** (`mock`): ingen BankID-kontakt alls. Standard lokalt.
-2. **Testmiljö** (`test`): BankID:s publika testcertifikat för RP (finns på BankID:s utvecklarsidor).
-   Gör om `.p12`-filen till PEM och ladda upp den till Cloudflare:
-   ```sh
-   openssl pkcs12 -in FPTestcert.p12 -legacy -nodes -clcerts -nokeys -out bankid-test.pem
-   openssl pkcs12 -in FPTestcert.p12 -legacy -nodes -nocerts -out bankid-test.key
-   npx wrangler mtls-certificate upload --cert bankid-test.pem --key bankid-test.key --name bankid-test
-   ```
-   Lägg in certifikatets id under `mtls_certificates` i `wrangler.jsonc`, sätt `BANKID_MODE` till `test`
-   och lägg ditt testpersonnummer i `ALLOWED_PERSONAL_NUMBERS`. Ett test-BankID skaffas i BankID-appen
-   enligt BankID:s instruktioner för testmiljön.
+1. **Låtsasläge** (`mock`): ingen BankID-kontakt alls. Standard lokalt och i produktion tills vidare.
+2. **Testmiljö** (`test`): BankID:s testserver `appapi2.test.bankid.com` med ett test-BankID.
 3. **Produktion** (`prod`): kräver avtal med bank eller förmedlare och ett eget RP-certifikat.
 
-> **Att verifiera:** BankID:s servrar använder certifikat från BankID:s egen CA. Det är inte klart att en
-> Worker godtar det vid utgående anrop. Om anropen misslyckas med TLS-fel behövs en annan väg, till exempel
-> en förmedlare med vanligt certifikat.
-
 Endast personnummer i `ALLOWED_PERSONAL_NUMBERS` får logga in.
+
+### Så fungerar en inloggning
+
+1. **auth**: servern anropar `POST /auth` med användarens IP-adress och en text som visas i appen.
+   BankID svarar med `orderRef` (ordernumret), `autoStartToken`, `qrStartToken` och `qrStartSecret`.
+2. **QR eller app**: på en dator visas en QR-kod som byts varje sekund. Den är
+   `bankid.<qrStartToken>.<sekunder>.<HMAC-SHA256(qrStartSecret, sekunder)>` och räknas ut på servern,
+   så att hemligheten aldrig når webbläsaren. På samma enhet öppnas appen med `autoStartToken` i stället.
+3. **collect**: webbläsaren frågar servern varannan sekund och servern frågar BankID (`POST /collect`).
+   Svaret är `pending` med en `hintCode` (till exempel `outstandingTransaction`, `userSign`), `failed`
+   eller `complete` med personnummer och namn. Först då skapas en session.
+4. **cancel**: om användaren avbryter talar servern om det för BankID.
+
+### Certifikaten (mTLS)
+
+RP-API:et kräver ömsesidig TLS. Två certifikat är inblandade:
+
+- **Klientcertifikatet** (RP-certifikatet) visar vi upp, så att BankID vet vem som frågar.
+  I testmiljön är det BankID:s publika *FP Testcert*. I produktion får man ett eget av banken.
+- **BankID:s rot-CA** har utfärdat BankID-serverns certifikat. Det är BankID:s egen CA, inte en publik,
+  så vi ska lita på just den och inget annat. Testmiljöns rot ligger i `tools/bankid/certs/test-root-ca.pem`
+  (SHA-256 `F3:D0:74:0E:…:1D:5B:40:5C`; jämför gärna med *Environments* på developers.bankid.com).
+
+En Cloudflare Worker kan visa upp ett klientcertifikat (mTLS-bindning), men litar bara på publika CA:er.
+Därför finns ett litet **BankID-relä** (`tools/bankid/relay.mjs`, Node utan beroenden) som gör anropen
+med båda certifikaten. Workern pratar med reläet när `BANKID_RELAY_URL` är satt, annars med mTLS-bindningen.
+
+### Prova testmiljön lokalt
+
+1. Skaffa ett test-BankID. Ställ först om BankID-appen till testmiljön (developers.bankid.com > Test >
+   *Configure the client*; i Windows: skapa `%appdata%\BankID\Config\CavaServerSelector.txt` med texten
+   `kundtest`, på telefonen enligt samma sida). Skapa sedan ett test-BankID på developers.bankid.com
+   under *Issue a test BankID*. Ett test-BankID fungerar bara i testmiljön.
+2. Hämta testcertifikatet (sparas i `apps/api/.bankid/`, som git ignorerar):
+   ```sh
+   npm run bankid:testcert -w @aa/api
+   ```
+3. Starta reläet i ett eget terminalfönster och låt det vara igång:
+   ```sh
+   npm run bankid:relay -w @aa/api
+   ```
+4. Lägg till i `apps/api/.dev.vars` (personnumret är det du gav ditt test-BankID, 12 siffror):
+   ```
+   BANKID_MODE=test
+   BANKID_RELAY_URL=http://127.0.0.1:8788
+   ALLOWED_PERSONAL_NUMBERS=<testpersonnummer>
+   ```
+5. Starta appen som vanligt (`npm run dev -w @aa/api`) och logga in. `/api/health` visar
+   `"bankid":"test","bankidTransport":"relay"`. Reläets fönster visar varje anrop (metod och status).
+
+Tar du bort `BANKID_MODE=test` ur `.dev.vars` är du tillbaka i låtsasläget.
+
+### Prova direkt från Cloudflare (mTLS-bindning)
+
+Detta visar om Cloudflare godtar BankID:s servercertifikat. Appen ligger kvar bakom Cloudflare Access.
+
+```sh
+cd apps/api
+npx wrangler mtls-certificate upload --cert .bankid/test-client.crt.pem --key .bankid/test-client.key.pem --name bankid-test
+```
+
+Lägg in det id som skrivs ut under `env.production` i `wrangler.jsonc`:
+`"mtls_certificates": [{ "binding": "BANKID_CERT", "certificate_id": "<id>" }]`, sätt `BANKID_MODE` till
+`test` och ditt testpersonnummer i `ALLOWED_PERSONAL_NUMBERS`, och kör `npm run deploy:prod -w @aa/api`.
+Misslyckas inloggningen med *"Cloudflare godtar inte BankID:s servercertifikat"* är det den kända
+begränsningen; sätt då tillbaka `mock`. Nästa steg blir i så fall att köra reläet i en Cloudflare Container.
 
 ## Principer
 
