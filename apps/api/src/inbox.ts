@@ -138,6 +138,7 @@ inbox.post("/:cid/inbox/:iid/interpret", async (c) => {
   const item = await getItem(c.env.DB, cid, iid);
   if (!item || item.status !== "open") return c.json({ error: "Finns inte eller är redan bokfört" }, 404);
   if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "Ingen API-nyckel för Claude är inlagd (ANTHROPIC_API_KEY)" }, 503);
+  if (!canInterpret(item.content_type)) return c.json({ error: "Claude kan inte läsa den här filtypen. Fyll i uppgifterna själv." }, 422);
   // Hoppa över om en annan flik redan tolkar (en tolkning som hängt sig i mer än 3 minuter får göras om).
   const claim = await c.env.DB.prepare(
     `UPDATE inbox_items SET interpret_status = 'running', interpret_error = NULL, interpreted_at = datetime('now'), updated_at = datetime('now')
