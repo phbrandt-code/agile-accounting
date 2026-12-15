@@ -5,6 +5,9 @@ dist/
 *.p12
 *.pfx
 *.pem
+!tools/bankid/certs/*.pem
+# Testcertifikat för BankID (skapas av npm run bankid:testcert)
+.bankid/
 # Riktig bokföringsdata och kvitton läggs aldrig i repot
 data/
 *.se

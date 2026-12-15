@@ -5,6 +5,10 @@ export interface Env {
   BANKID_CERT?: Fetcher;
   BANKID_MODE: "mock" | "test" | "prod";
   BANKID_API_URL: string;
+  /** Om satt går BankID-anropen via reläet (tools/bankid-relay), t.ex. http://127.0.0.1:8788. */
+  BANKID_RELAY_URL?: string;
+  /** Delad hemlighet som reläet kräver i X-Relay-Secret (valfritt lokalt). */
+  BANKID_RELAY_SECRET?: string;
   ALLOWED_PERSONAL_NUMBERS: string;
   MOCK_PERSONAL_NUMBER: string;
   MOCK_NAME: string;

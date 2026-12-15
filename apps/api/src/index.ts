@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { requireAccess } from "./access";
 import { auth, requireUser } from "./auth";
+import { bankIdTransport } from "./bankid";
 import { attachments } from "./attachments";
 import { bookkeeping } from "./bookkeeping";
 import { closing } from "./closing";
@@ -20,7 +21,9 @@ app.use("/api/*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
 });
 
-app.get("/api/health", (c) => c.json({ ok: true, bankid: c.env.BANKID_MODE, ai: !!c.env.ANTHROPIC_API_KEY }));
+app.get("/api/health", (c) =>
+  c.json({ ok: true, bankid: c.env.BANKID_MODE, bankidTransport: c.env.BANKID_MODE === "mock" ? null : bankIdTransport(c.env), ai: !!c.env.ANTHROPIC_API_KEY }),
+);
 app.route("/api/auth", auth);
 app.use("/api/companies/*", requireUser);
 app.use("/api/companies", requireUser);
