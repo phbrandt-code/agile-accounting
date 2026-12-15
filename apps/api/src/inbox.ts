@@ -245,10 +245,10 @@ function makeProposal(r: Interpretation, history: HistoryVoucher[], total: numbe
   };
 }
 
-const validDate = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : null);
+export const validDate = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : null);
 
 /** De senaste 300 verifikationerna med rader, utan annulleringar och annullerade verifikationer. */
-async function loadHistory(db: D1Database, cid: string): Promise<HistoryVoucher[]> {
+export async function loadHistory(db: D1Database, cid: string): Promise<HistoryVoucher[]> {
   const where = `v.company_id = ? AND v.corrects_voucher_id IS NULL AND v.text NOT LIKE 'Annullering%'
     AND NOT EXISTS (SELECT 1 FROM vouchers x WHERE x.corrects_voucher_id = v.id)`;
   const [vs, rows] = await Promise.all([
@@ -323,7 +323,7 @@ inbox.post("/:cid/inbox/:iid/post", async (c) => {
 });
 
 /** Lägger till BAS-konton som en mall eller regel använder men som saknas i företagets kontoplan. */
-async function addTemplateAccounts(db: D1Database, cid: string, userId: string, accounts: string[]) {
+export async function addTemplateAccounts(db: D1Database, cid: string, userId: string, accounts: string[]) {
   const wanted = [...new Set(accounts)].filter((a) => TEMPLATE_ACCOUNT_NAMES[a]);
   if (!wanted.length) return;
   const have = await db.prepare(`SELECT number FROM accounts WHERE company_id = ? AND number IN (${wanted.map(() => "?").join(",")})`).bind(cid, ...wanted).all<{ number: string }>();

@@ -3,6 +3,7 @@ import { requireAccess } from "./access";
 import { auth, requireUser } from "./auth";
 import { bankIdTransport } from "./bankid";
 import { attachments } from "./attachments";
+import { bank } from "./bank";
 import { bookkeeping } from "./bookkeeping";
 import { closing } from "./closing";
 import { companies } from "./companies";
@@ -35,6 +36,7 @@ app.route("/api/companies", inbox);
 app.route("/api/companies", vat);
 app.route("/api/companies", closing);
 app.route("/api/companies", opening);
+app.route("/api/companies", bank);
 
 app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Finns inte" }, 404) : c.env.ASSETS.fetch(c.req.raw)));
 app.onError((err, c) => {

@@ -76,6 +76,10 @@ export function insertVoucher(c: Context<AppEnv>, cid: string, yid: string, v: N
   return { id, series, stmts };
 }
 
+/** En bankpost som var avstämd mot en verifikation som annulleras blir öppen igen, så att den kan bokföras på nytt. */
+const reopenBankTransaction = (db: D1Database, voucherId: string) =>
+  db.prepare("UPDATE bank_transactions SET status = 'open', voucher_id = NULL, updated_at = datetime('now') WHERE voucher_id = ?").bind(voucherId);
+
 export async function checkAgainstDb(c: Context<AppEnv>, cid: string, year: YearRow, v: DraftVoucher) {
   const accounts = await c.env.DB.prepare("SELECT number FROM accounts WHERE company_id = ?").bind(cid).all<{ number: string }>();
   return checkVoucher(v, { year: { start: year.start_date, end: year.end_date, locked: !!year.locked_at }, accounts: new Set(accounts.results.map((a) => a.number)) });
@@ -127,6 +131,7 @@ bookkeeping.post("/:cid/vouchers/:vid/reverse", async (c) => {
   const errors = await checkAgainstDb(c, cid, year, draft);
   if (errors.length) return c.json({ ok: false, errors }, 422);
   const { id, stmts } = insertVoucher(c, cid, v.fiscal_year_id, draft, "manual", vid);
+  stmts.push(reopenBankTransaction(c.env.DB, vid));
   await c.env.DB.batch(stmts);
   const created = await c.env.DB.prepare("SELECT series, number FROM vouchers WHERE id = ?").bind(id).first<{ series: string; number: number }>();
   return c.json({ ok: true, id, series: created!.series, number: created!.number });
@@ -193,6 +198,7 @@ bookkeeping.post("/:cid/years/:yid/undo", async (c) => {
         ),
     );
   }
+  stmts.push(reopenBankTransaction(db, v.id));
   stmts.push(audit(db, { companyId: cid, userId: c.get("user").id, action: "voucher_undo", entity: "voucher", entityId: v.id, details: { reversal: id, inboxItemId } }));
   await db.batch(stmts);
   const created = (await db.prepare("SELECT series, number FROM vouchers WHERE id = ?").bind(id).first<{ series: string; number: number }>())!;
