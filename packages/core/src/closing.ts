@@ -1,5 +1,6 @@
 import { isBalanceAccount, type Row } from "./ledger";
 import type { Ore } from "./money";
+import { openingSteps } from "./opening";
 
 /**
  * Årsbokslut för enskild firma: förslag på bokslutsverifikationer utifrån hur
@@ -58,73 +59,31 @@ export interface ClosingInput {
   previous: ClosingVoucher[];
 }
 
-const sum = (rows: Row[]) => rows.reduce((s, r) => s + r.amount, 0);
-const nonZero = (rows: Row[]) => rows.filter((r) => r.amount !== 0);
-
-/** Söker en verifikation bland de aktiva som har exakt dessa rader (ordningen spelar ingen roll). */
-function findMatching(vouchers: ClosingVoucher[], rows: Row[], date?: string) {
-  const key = (rs: Row[]) =>
-    [...nonZero(rs)]
-      .map((r) => `${r.account}:${r.amount}`)
-      .sort()
-      .join(",");
-  const want = key(rows);
-  return vouchers.find((v) => (!date || v.date === date) && key(v.rows) === want) ?? null;
-}
-
 /** Bokslutsstegen för ett år, i den ordning de görs. Stegen som redan är bokförda får done satt. */
 export function closingSteps(input: ClosingInput): ClosingStep[] {
   const active = activeVouchers(input.vouchers);
   const prevActive = activeVouchers(input.previous);
   const steps: ClosingStep[] = [];
 
-  // 1. Nollställning av eget kapital vid årets början: 2011–2099 förs till 2010.
-  const eqRows = nonZero([...input.opening].filter(([a]) => isEquitySubAccount(a)).map(([account, v]) => ({ account, amount: -v })));
-  if (eqRows.length) {
-    const rows = [...eqRows, { account: "2010", amount: -sum(eqRows) }].filter((r) => r.amount !== 0);
-    const done =
-      findMatching(active, rows) ??
-      // Gjord på annat sätt: en verifikation som för underkontona mot 2010 (beloppen kan avvika på öret).
-      active.find((v) => v.rows.some((r) => r.account === "2010") && (/nollst/i.test(v.text) || eqRows.every((e) => v.rows.some((r) => r.account === e.account)))) ??
-      null;
+  // 1–2. Årsöppningen (nollställning av eget kapital och återföring av periodiseringar), se opening.ts.
+  // Här räknas ett steg som gjort så snart något av det är bokfört; tillägg föreslås under Årsöppning.
+  const prevEnd = input.previous.length ? input.previous.reduce((m, v) => (v.date > m ? v.date : m), "") : "";
+  const history = input.previous.length ? [{ start: input.previous.reduce((m, v) => (v.date < m ? v.date : m), prevEnd), end: prevEnd, vouchers: input.previous }] : [];
+  for (const o of openingSteps({ start: input.start, end: input.end, opening: input.opening, vouchers: input.vouchers, history })) {
+    if (o.status === "todo" && o.rows.some((r) => !r.account)) continue;
     steps.push({
-      key: "equity_reset",
-      title: "Nollställ eget kapital",
-      explanation: "Förra årets uttag, insättningar och resultat (2011–2099) förs över till eget kapital 2010.",
-      date: input.start,
-      text: "Nollställning eget kapital",
-      rows,
+      key: o.key,
+      title: o.title.replace(/, tillägg$/, ""),
+      explanation: o.explanation,
+      date: o.date,
+      text: o.text,
+      rows: o.rows,
       editable: false,
-      done: done && { ref: done.ref, text: done.text },
-    });
-  }
-
-  // 2. Återför förra årets periodiseringar (ingående saldo på 17xx/29xx).
-  const accrualIb = [...input.opening].filter(([a, v]) => isAccrualAccount(a) && v !== 0);
-  for (const [account, ib] of accrualIb) {
-    // Motkontot hämtas från periodiseringen förra året, annars från en tidigare återföring.
-    const source = [...prevActive].reverse().find((v) => v.rows.some((r) => r.account === account) && v.rows.length === 2);
-    const counter = source?.rows.find((r) => r.account !== account)?.account;
-    if (!counter) continue;
-    const rows = [
-      { account, amount: -ib },
-      { account: counter, amount: ib },
-    ];
-    const done = active.find((v) => v.rows.some((r) => r.account === account && r.amount === -ib)) ?? null;
-    steps.push({
-      key: "accrual_reversal",
-      title: `Återför förra årets periodisering på ${account}`,
-      explanation: `Ingående saldo på ${account} vänds mot ${counter}, så att kostnaden eller intäkten hamnar på rätt år.`,
-      date: input.start,
-      text: "Periodisering",
-      rows,
-      editable: false,
-      done: done && { ref: done.ref, text: done.text },
+      done: o.status === "todo" ? null : o.done[0] ?? null,
     });
   }
 
   // 3. Årets periodiseringar på bokslutsdagen, med förra årets som mall.
-  const prevEnd = input.previous.length ? input.previous.reduce((m, v) => (v.date > m ? v.date : m), "") : "";
   const templates = prevActive.filter((v) => v.date === prevEnd && v.rows.length === 2 && v.rows.some((r) => isAccrualAccount(r.account)));
   for (const t of templates) {
     const acc = t.rows.find((r) => isAccrualAccount(r.account))!;

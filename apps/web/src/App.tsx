@@ -8,10 +8,11 @@ import { ImportAttachments } from "./ImportAttachments";
 import { Ledger } from "./Ledger";
 import { Login } from "./Login";
 import { NewVoucher, type Prefill } from "./NewVoucher";
+import { Opening } from "./Opening";
 import { Vat } from "./Vat";
 import { Vouchers } from "./Vouchers";
 
-type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "closing" | "import";
+type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "opening" | "closing" | "import";
 
 export function App() {
   const [user, setUser] = useState<{ name: string } | null | undefined>(undefined);
@@ -94,7 +95,10 @@ export function App() {
             <YearActions companyId={companyId!} year={year} isLatest={years[0]?.id === year.id} onChange={async (msg, newYear) => {
               setNotice(msg);
               await loadYears();
-              if (newYear) setYearId(newYear);
+              if (newYear) {
+                setYearId(newYear);
+                setTab("opening");
+              }
             }} />
           </div>
         </div>
@@ -109,6 +113,7 @@ export function App() {
         <button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")} disabled={!year}>Huvudbok</button>
         <button className={tab === "balances" ? "active" : ""} onClick={() => setTab("balances")} disabled={!year}>Saldon</button>
         <button className={tab === "vat" ? "active" : ""} onClick={() => setTab("vat")} disabled={!year}>Moms</button>
+        <button className={tab === "opening" ? "active" : ""} onClick={() => setTab("opening")} disabled={!year}>Årsöppning</button>
         <button className={tab === "closing" ? "active" : ""} onClick={() => setTab("closing")} disabled={!year}>Bokslut</button>
         <button className={tab === "import" ? "active" : ""} onClick={() => setTab("import")}>Importera</button>
       </nav>
@@ -181,6 +186,23 @@ export function App() {
             }}
           />
         )}
+        {tab === "opening" && companyId && year && (
+          <Opening
+            key={year.id + listKey}
+            companyId={companyId}
+            year={year}
+            onGoYear={(start) => {
+              const y = years.find((x) => x.start_date === start);
+              if (y) setYearId(y.id);
+              setTab("closing");
+            }}
+            onPosted={async (msg) => {
+              setNotice(msg);
+              setListKey((k) => k + 1);
+              await loadYears();
+            }}
+          />
+        )}
         {tab === "closing" && companyId && year && (
           <Closing
             key={year.id + listKey}
@@ -228,7 +250,7 @@ function YearActions({ companyId, year, isLatest, onChange }: { companyId: strin
       {isLatest && (
         <button className="small-button" onClick={() => run(async () => {
           const r = await post<{ id: string; start: string; end: string; ibAccounts: number }>(`/companies/${companyId}/years`, {});
-          onChange(`Räkenskapsår ${r.start} – ${r.end} skapat. Ingående balans för ${r.ibAccounts} konton hämtades från föregående år.`, r.id);
+          onChange(`Räkenskapsår ${r.start} – ${r.end} skapat. Ingående balans för ${r.ibAccounts} konton hämtades från föregående år. Granska årets första verifikationer nedan.`, r.id);
         })}>Nytt räkenskapsår</button>
       )}
       {!year.locked_at && (

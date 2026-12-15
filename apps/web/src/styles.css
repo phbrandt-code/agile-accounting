@@ -152,3 +152,9 @@ ul.notice, ul.warning { padding-left: 28px; }
 .proposal.level-ai, .proposal.level-uncertain { border-color: #e07b00; }
 .proposal .question { display: flex; gap: 0.5em; align-items: center; margin: 0.3em 0; }
 .proposal .sources a { white-space: nowrap; }
+
+/* Årsöppning */
+.opening .pick { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; }
+.opening .pick input { width: auto; margin: 0; }
+.opening table.rows td:first-child { width: 7em; }
+.opening table.rows td:first-child input { width: 6em; }

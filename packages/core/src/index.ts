@@ -10,6 +10,7 @@ export * from "./voucher";
 export * from "./suggest";
 export * from "./vat";
 export * from "./closing";
+export * from "./opening";
 export * from "./ne";
 export * from "./sru";
 export * from "./templates";

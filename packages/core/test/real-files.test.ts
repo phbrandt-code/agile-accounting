@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { closingBalances, closingSteps, diffBalances, isVatSettlement, neReport, parseSie, sumByAccount, validateSie, vatReport, vatSettlementRows, writeSie } from "../src";
+import { activeVouchers, closingBalances, closingSteps, isEquityReset, openingCheck, openingSteps, diffBalances, isVatSettlement, neReport, parseSie, sumByAccount, validateSie, vatReport, vatSettlementRows, writeSie } from "../src";
 
 const dir = process.env.SIE_DIR;
 const files = dir ? readdirSync(dir).filter((f) => f.toLowerCase().endsWith(".se")).sort() : [];
@@ -80,4 +80,51 @@ describe.skipIf(!dir)("bokslut och NE mot riktiga filer", () => {
       previous = vouchers;
     }
   });
+});
+
+describe.skipIf(!dir)("årsöppning mot riktiga filer", () => {
+  const years = files
+    .map((f) => parseSie(readFileSync(join(dir!, f))))
+    .map((file) => {
+      const y = file.years.find((x) => x.index === 0)!;
+      return {
+        start: y.start,
+        end: y.end,
+        opening: new Map(file.openingBalances.filter((b) => b.yearIndex === 0).map((b) => [b.account, b.amount])),
+        vouchers: file.vouchers.map((v) => ({ id: `${v.series}${v.number}`, ref: `${v.series}${v.number}`, date: v.date, text: v.text, rows: v.rows.map((r) => ({ account: r.account, amount: r.amount })) })),
+      };
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const key = (rows: { account: string; amount: number }[]) => {
+    const m = new Map<string, number>();
+    for (const r of rows) m.set(r.account, (m.get(r.account) ?? 0) + r.amount);
+    return [...m].filter(([, v]) => v !== 0).sort(([a], [b]) => a.localeCompare(b));
+  };
+
+  for (let i = 1; i < years.length; i++) {
+    const y = years[i]!;
+    it(`${y.start.slice(0, 4)}: förslagen för ett tomt år motsvarar det som bokfördes vid årets början`, () => {
+      const steps = openingSteps({ start: y.start, end: y.end, opening: y.opening, vouchers: [], history: years.slice(0, i) });
+      const active = activeVouchers(y.vouchers);
+      const bookedReset = active.filter((v) => isEquityReset(v, y.start));
+      const bookedAccrual = active.filter((v) => v.date === y.start && !isEquityReset(v, y.start) && v.rows.some((r) => /^(17|29)/.test(r.account)));
+      const reset = steps.find((s) => s.key === "equity_reset")!;
+      const accrual = steps.filter((s) => s.key === "accrual_reversal");
+      // Eget kapital: samma konton som Bokio, och beloppen avviker högst på öret (Bokio avrundade).
+      const want = key(bookedReset.flatMap((v) => v.rows));
+      const got = key(reset.rows);
+      expect(got.map(([a]) => a)).toEqual(want.map(([a]) => a));
+      for (const [a, v] of got) expect(Math.abs(v - want.find(([b]) => b === a)![1])).toBeLessThan(100);
+      // Periodiseringar: exakt samma rader.
+      expect(key(accrual.flatMap((s) => s.rows))).toEqual(key(bookedAccrual.flatMap((v) => v.rows)));
+      // Med årets verifikationer är allt gjort (möjligen med öresavvikelse på eget kapital).
+      const after = openingSteps({ start: y.start, end: y.end, opening: y.opening, vouchers: y.vouchers, history: years.slice(0, i) });
+      expect(after.filter((s) => s.status === "todo")).toEqual([]);
+      for (const s of after.filter((s) => s.status === "partial")) for (const r of s.rows) expect(Math.abs(r.amount)).toBeLessThan(100);
+      // IB = föregående års UB, utom omfördelningen inom eget kapital.
+      const prev = years[i - 1]!;
+      const check = openingCheck(y.opening, closingBalances(prev.opening, key(prev.vouchers.flatMap((v) => v.rows)).reduce((m, [a, v]) => m.set(a, v), new Map<string, number>())));
+      expect(check.diffs.filter((d) => !d.account.startsWith("20"))).toEqual([]);
+    });
+  }
 });
