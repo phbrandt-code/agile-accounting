@@ -148,7 +148,10 @@ export function Inbox({ companyId, years, onCount, onPosted }: { companyId: stri
                   <td>{i.doc_date ?? i.created_at.slice(0, 10)}</td>
                   <td><a href={attachmentUrl(companyId, i.attachment_id)} target="_blank" rel="noopener">{i.supplier ?? i.file_name}</a></td>
                   <td className="small muted">{i.reject_reason}</td>
-                  <td><button className="small-button" onClick={() => post(`/companies/${companyId}/inbox/${i.id}/reopen`).then(load)}>Tillbaka till kön</button></td>
+                  <td className="nowrap">
+                    <button className="small-button" onClick={() => post(`/companies/${companyId}/inbox/${i.id}/reopen`).then(load)}>Tillbaka till kön</button>{" "}
+                    <button className="small-button" onClick={() => api(`/companies/${companyId}/inbox/${i.id}`, { method: "DELETE" }).then(load)}>Ta bort</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -180,6 +183,7 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
   const [fields, setFields] = useState<Fields>(fieldsOf(item));
   const [applied, setApplied] = useState<Fields>(fieldsOf(item));
   const [rejecting, setRejecting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [reason, setReason] = useState("Dubblett");
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(false);
@@ -352,6 +356,17 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
                   await post(`/companies/${companyId}/inbox/${item.id}/reject`, { reason, reviewed: reviewed() });
                   return `${item.file_name} är avvisat (${reason}). Filen finns kvar under Visa avvisade underlag.`;
                 })}>Avvisa</button>
+              </span>
+            )}
+            <span className="spacer" />
+            {!deleting ? <button className="small-button" onClick={() => setDeleting(true)}>Ta bort …</button> : (
+              <span className="row">
+                <span className="small">Ta bort {item.file_name} helt?</span>
+                <button className="small-button danger" onClick={() => act(async () => {
+                  await api(`/companies/${companyId}/inbox/${item.id}`, { method: "DELETE" });
+                  return `${item.file_name} är borttaget.`;
+                })}>Ja, ta bort</button>
+                <button className="small-button" onClick={() => setDeleting(false)}>Avbryt</button>
               </span>
             )}
           </div>

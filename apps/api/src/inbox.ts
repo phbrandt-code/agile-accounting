@@ -379,6 +379,35 @@ inbox.post("/:cid/inbox/:iid/reject", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * Ta bort ett underlag som aldrig har bokförts (till exempel samma kvitto uppladdat två gånger).
+ * Ärendet och filen tas bort. Bokförda underlag kan aldrig tas bort, det stoppas även i databasen.
+ */
+inbox.delete("/:cid/inbox/:iid", async (c) => {
+  const { cid, iid } = c.req.param();
+  if (!canWrite(await role(c, cid))) return c.json({ error: "Saknar behörighet" }, 403);
+  const db = c.env.DB;
+  const item = await db
+    .prepare(
+      `SELECT i.id, i.status, i.voucher_id, i.supplier, i.total_ore, a.id AS attachment_id, a.voucher_id AS attachment_voucher, a.file_name, a.sha256, a.r2_key
+       FROM inbox_items i JOIN attachments a ON a.id = i.attachment_id WHERE i.id = ? AND i.company_id = ?`,
+    )
+    .bind(iid, cid)
+    .first<{ id: string; status: string; voucher_id: string | null; supplier: string | null; total_ore: number | null; attachment_id: string; attachment_voucher: string | null; file_name: string; sha256: string; r2_key: string }>();
+  if (!item) return c.json({ error: "Underlaget finns inte" }, 404);
+  if (!["open", "rejected"].includes(item.status) || item.voucher_id || item.attachment_voucher)
+    return c.json({ error: "Underlaget är bokfört och kan inte tas bort. Fel rättas genom att verifikationen annulleras." }, 409);
+  await db.batch([
+    db.prepare("DELETE FROM inbox_items WHERE id = ? AND status IN ('open', 'rejected') AND voucher_id IS NULL").bind(iid),
+    db.prepare("DELETE FROM attachments WHERE id = ? AND voucher_id IS NULL").bind(item.attachment_id),
+    audit(db, { companyId: cid, userId: c.get("user").id, action: "inbox_delete", entity: "inbox_item", entityId: iid, details: { name: item.file_name, sha256: item.sha256, supplier: item.supplier, totalOre: item.total_ore } }),
+  ]);
+  // Filen kan delas med ett annat underlag (Ångra lägger tillbaka en kopia i kön). Ta bara bort den om ingen annan använder den.
+  const shared = await db.prepare("SELECT 1 FROM attachments WHERE r2_key = ?").bind(item.r2_key).first();
+  if (!shared) await c.env.FILES.delete(item.r2_key);
+  return c.json({ ok: true });
+});
+
 inbox.post("/:cid/inbox/:iid/reopen", async (c) => {
   const { cid, iid } = c.req.param();
   if (!canWrite(await role(c, cid))) return c.json({ error: "Saknar behörighet" }, 403);
