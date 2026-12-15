@@ -13,6 +13,12 @@ interface Step {
   editable: boolean;
   done: { ref: string; text: string } | null;
 }
+type Source = "filed" | "app" | "none";
+interface Filed { taxYear: number; R48: number | null; R43: number | null }
+type FiledForm = { prevR48: string; prevR43: string; curR48: string; curR43: string };
+const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
+const filedForm = (d: ClosingData): FiledForm => ({ prevR48: str(d.filed.prev?.R48), prevR43: str(d.filed.prev?.R43), curR48: str(d.filed.current?.R48), curR43: str(d.filed.current?.R43) });
+
 interface Contact { name?: string; address?: string; postalCode?: string; city?: string }
 interface ClosingData {
   start: string;
@@ -24,6 +30,8 @@ interface ClosingData {
   inputs: Partial<Record<NeInput, number>>;
   saved: Partial<Record<NeInput, number>>;
   defaults: Partial<Record<NeInput, number>>;
+  defaultsSource: { R24: Source; R40: Source };
+  filed: { prevTaxYear: number; prev: Filed | null; taxYear: number; current: Filed | null };
   savedAt: string | null;
   contact: Contact;
   form: string;
@@ -50,8 +58,6 @@ const SIDA2: Array<{ id: NeField; calc?: true; sign?: "+" | "−" }> = [
 const HINTS: Partial<Record<NeInput, string>> = {
   R13: "T.ex. representation, böter och gåvor som inte är avdragsgilla.",
   R14: "T.ex. skattefria bidrag eller ränta på skattekontot.",
-  R24: "Förval: förra årets R48 i appen. Kontrollera mot förra årets deklaration.",
-  R40: "Förval: förra årets R43.",
   R41: "Står på slutskattebeskedet för förra året.",
   R43: "Räknas som 25 % av R42 om du lämnar fältet tomt (gäller den som är född 1959 eller senare).",
 };
@@ -68,6 +74,8 @@ export function Closing({ companyId, year, onPosted, onGoVat }: { companyId: str
   const [saveMsg, setSaveMsg] = useState("");
   const [showAccounts, setShowAccounts] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [filed, setFiled] = useState<FiledForm>({ prevR48: "", prevR43: "", curR48: "", curR43: "" });
+  const [filedMsg, setFiledMsg] = useState("");
   const base = `/companies/${companyId}/years/${year.id}`;
 
   useEffect(() => {
@@ -77,6 +85,7 @@ export function Closing({ companyId, year, onPosted, onGoVat }: { companyId: str
         setData(d);
         setForm(Object.fromEntries(NE_INPUTS.map((k) => [k, d.saved[k] !== undefined ? String(d.saved[k]) : ""])));
         setContact(d.contact);
+        setFiled(filedForm(d));
       },
       (e) => setError(e.message),
     );
@@ -131,6 +140,30 @@ export function Closing({ companyId, year, onPosted, onGoVat }: { companyId: str
       setError(e.message);
     }
   }
+
+  async function saveFiled() {
+    setFiledMsg("");
+    setError("");
+    try {
+      const put = (y: number, R48: string, R43: string) =>
+        api(`/companies/${companyId}/filed-returns/${y}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ R48, R43 }) });
+      await put(data!.filed.prevTaxYear, filed.prevR48, filed.prevR43);
+      await put(data!.filed.taxYear, filed.curR48, filed.curR43);
+      setFiledMsg("Sparat.");
+      setReload((n) => n + 1);
+    } catch (e: any) {
+      setError(e instanceof ApiError ? e.body?.errors?.join(" ") ?? e.message : e.message);
+    }
+  }
+
+  const sourceHint = (field: "R24" | "R40", from: "R48" | "R43") => {
+    const s = data.defaultsSource[field];
+    if (s === "filed") return `Förval: ${from} från din inlämnade NE för ${data.filed.prevTaxYear}.`;
+    if (s === "app") return `Förval: ${from} i appens NE för ${data.filed.prevTaxYear}. Ange det du lämnade in under Inlämnade deklarationer om det skiljer sig.`;
+    return `Inget förra år i appen. Ange förra årets ${from} under Inlämnade deklarationer.`;
+  };
+  const hints: Partial<Record<NeInput, string>> = { ...HINTS, R24: sourceHint("R24", "R48"), R40: sourceHint("R40", "R43") };
+  const filedDirty = JSON.stringify(filed) !== JSON.stringify(filedForm(data));
 
   const f = data.ne.fields;
   const shownB = NE_BALANCE.filter((k) => showAll || f[k] !== 0 || k === "B10");
@@ -239,7 +272,7 @@ export function Closing({ companyId, year, onPosted, onGoVat }: { companyId: str
               <td>{id}</td>
               <td>
                 {NE_NAMES[id]}
-                {!calc && HINTS[id as NeInput] && <div className="muted small">{HINTS[id as NeInput]}</div>}
+                {!calc && hints[id as NeInput] && <div className="muted small">{hints[id as NeInput]}</div>}
               </td>
               <td className="num">{sign ?? ""}</td>
               <td className="num" style={{ width: "9em" }}>
@@ -263,6 +296,35 @@ export function Closing({ companyId, year, onPosted, onGoVat }: { companyId: str
       </table>
       <p className="muted small">
         Tomma fält räknas som förvalet i grått. Rader som inte finns här (t.ex. R17–R23 och R44–R46) fyller du i direkt i e-tjänsten om de behövs.
+      </p>
+
+      <h4>Inlämnade deklarationer</h4>
+      <p className="muted small">
+        Skriv in beloppen från de NE-bilagor du faktiskt har lämnat in. Nästa års R24 och R40 utgår då från dem i stället för från appens egen
+        uträkning. Beloppen sparas per år och kan ändras när som helst.
+      </p>
+      <table className="vat-boxes ne-adjust">
+        <thead><tr><th>År</th><th className="num">R48 Underskott</th><th className="num">R43 Avdrag egenavgifter</th></tr></thead>
+        <tbody>
+          {([["prev", data.filed.prevTaxYear], ["cur", data.filed.taxYear]] as const).map(([k, y]) => (
+            <tr key={k}>
+              <td>{y}{k === "prev" ? " (förra året)" : ""}</td>
+              {(["R48", "R43"] as const).map((r) => {
+                const key = `${k}${r}` as keyof FiledForm;
+                return (
+                  <td key={r} className="num" style={{ width: "10em" }}>
+                    <input className="num" inputMode="numeric" aria-label={`${r} inlämnad ${y}`} value={filed[key]} onChange={(e) => setFiled({ ...filed, [key]: e.target.value })} />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="row">
+        <button disabled={!filedDirty} onClick={saveFiled}>Spara inlämnade belopp</button>
+        {filedMsg && <span className="ok small">{filedMsg}</span>}
+        <span className="muted small">Tomt fält betyder att appens uträkning används.</span>
       </p>
 
       <h4>Uppgifter för filen</h4>

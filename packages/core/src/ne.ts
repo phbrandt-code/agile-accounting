@@ -229,3 +229,31 @@ export function neSruFields(fields: Record<NeField, number>, start: string, end:
   }
   return out;
 }
+
+/** Belopp från en NE-bilaga som faktiskt lämnats in, sparade som data per beskattningsår. */
+export interface FiledNe { taxYear: number; R48: number | null; R43: number | null }
+/** Var förvalet kommer ifrån: inlämnad NE, appens NE för förra året, eller inget (första året). */
+export type NeCarrySource = "filed" | "app" | "none";
+export interface NeCarry { defaults: NeInputs; source: { R24: NeCarrySource; R40: NeCarrySource } }
+
+/** Beskattningsåret är året då räkenskapsåret slutar. */
+export const neTaxYear = (end: string) => Number(end.slice(0, 4));
+
+/** Beskattningsåret för räkenskapsåret före det som börjar `start` (dagen före slutar förra året). */
+export function nePrevTaxYear(start: string): number {
+  const d = new Date(`${start}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.getUTCFullYear();
+}
+
+/**
+ * Förval för R24 och R40. Det som står i förra årets inlämnade NE går före appens
+ * egen beräkning, så att ett fel tidigare i kedjan inte följer med år efter år.
+ */
+export function neCarryForward(prev: NeResult | null, filed: FiledNe | null | undefined): NeCarry {
+  const pick = (f: number | null | undefined, app: number | undefined): [number, NeCarrySource] =>
+    f !== null && f !== undefined ? [f, "filed"] : app !== undefined ? [app, "app"] : [0, "none"];
+  const [R24, s24] = pick(filed?.R48, prev?.fields.R48);
+  const [R40, s40] = pick(filed?.R43, prev?.fields.R43);
+  return { defaults: { R24, R40 }, source: { R24: s24, R40: s40 } };
+}
