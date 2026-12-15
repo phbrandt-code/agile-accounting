@@ -117,6 +117,7 @@ export const templateById = (id: string | null | undefined) => (id ? TEMPLATES.f
 export const TEMPLATE_ACCOUNT_NAMES: Record<string, string> = {
   "1220": "Inventarier och verktyg",
   "1250": "Datorer",
+  "1630": "Avräkning för skatter och avgifter (skattekonto)",
   "1930": "Företagskonto/checkkonto/affärskonto",
   "2013": "Övriga egna uttag",
   "2440": "Leverantörsskulder",
@@ -159,6 +160,8 @@ export const TEMPLATE_ACCOUNT_NAMES: Record<string, string> = {
   "6970": "Tidningar, tidskrifter och facklitteratur",
   "6981": "Föreningsavgifter, avdragsgilla",
   "7610": "Utbildning",
+  "8311": "Ränteintäkter från bank",
+  "8420": "Räntekostnader för kortfristiga skulder",
 };
 
 /** Mallarna som text för Claude: en rad per mall. */

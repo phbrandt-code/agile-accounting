@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, post, sek, type Company, type Voucher, type Year } from "./api";
 import { Balances } from "./Balances";
+import { Bank } from "./Bank";
 import { Closing } from "./Closing";
 import { Import } from "./Import";
 import { Inbox } from "./Inbox";
@@ -12,7 +13,7 @@ import { Opening } from "./Opening";
 import { Vat } from "./Vat";
 import { Vouchers } from "./Vouchers";
 
-type Tab = "inbox" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "opening" | "closing" | "import";
+type Tab = "inbox" | "bank" | "vouchers" | "new" | "ledger" | "balances" | "vat" | "opening" | "closing" | "import";
 
 export function App() {
   const [user, setUser] = useState<{ name: string } | null | undefined>(undefined);
@@ -75,7 +76,7 @@ export function App() {
         <button className="link" onClick={() => post("/auth/logout").then(() => setUser(null))}>Logga ut</button>
       </header>
 
-      {years.length > 0 && tab !== "inbox" && (
+      {years.length > 0 && tab !== "inbox" && tab !== "bank" && (
         <nav className="years" aria-label="Räkenskapsår">
           {years.map((y) => (
             <button key={y.id} className={y.id === yearId ? "active" : ""} onClick={() => setYearId(y.id)}>
@@ -85,7 +86,7 @@ export function App() {
         </nav>
       )}
 
-      {year && tab !== "inbox" && (
+      {year && tab !== "inbox" && tab !== "bank" && (
         <div className="summary">
           <div><span className="muted small">Räkenskapsår</span><br />{year.start_date} – {year.end_date}{year.locked_at && <span className="badge">låst</span>}</div>
           <div><span className="muted small">Verifikationer</span><br />{year.voucher_count}</div>
@@ -108,6 +109,7 @@ export function App() {
         <button className={tab === "inbox" ? "active" : ""} onClick={() => setTab("inbox")} disabled={!companyId}>
           Att bokföra{inboxCount ? <span className="count">{inboxCount}</span> : null}
         </button>
+        <button className={tab === "bank" ? "active" : ""} onClick={() => setTab("bank")} disabled={!companyId}>Bank</button>
         <button className={tab === "vouchers" ? "active" : ""} onClick={() => setTab("vouchers")} disabled={!year}>Verifikationer</button>
         <button className={tab === "new" ? "active" : ""} onClick={() => { setPrefill(undefined); setTab("new"); }} disabled={!year || !!year.locked_at}>Ny verifikation</button>
         <button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")} disabled={!year}>Huvudbok</button>
@@ -128,6 +130,17 @@ export function App() {
             onPosted={() => {
               setListKey((k) => k + 1);
               loadYears();
+            }}
+          />
+        )}
+        {tab === "bank" && companyId && (
+          <Bank
+            companyId={companyId}
+            years={years}
+            onPosted={() => {
+              setListKey((k) => k + 1);
+              loadYears();
+              api<unknown[]>(`/companies/${companyId}/inbox`).then((l) => setInboxCount(l.length), () => {});
             }}
           />
         )}

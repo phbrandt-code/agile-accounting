@@ -204,3 +204,82 @@ ${ctx.history || "(ingen historik ännu)"}`;
     throw new InterpretError("Tolkningen gav ett oväntat svar. Försök igen.");
   }
 }
+
+// ---------- Förslag för en bankpost utan underlag ----------
+
+export interface BankAiSuggestion {
+  text: string;
+  based_on: string | null;
+  template_id: string | null;
+  rows: { account: string; debit: number; credit: number }[];
+  explanation: string;
+  warnings: string[];
+}
+
+const BANK_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text", "based_on", "template_id", "rows", "explanation", "warnings"],
+  properties: {
+    text: { type: "string", description: "Verifikationstext i samma stil som företagets tidigare verifikationer" },
+    based_on: { ...str, description: "Tidigare verifikation som förslaget bygger på, t.ex. \"2024 V22\"" },
+    template_id: { ...str, description: "Id för den händelsemall som passar bäst, eller null" },
+    rows: SCHEMA.properties.suggestion.properties.rows,
+    explanation: { type: "string", description: "En till två meningar om varför, på svenska" },
+    warnings: { type: "array", items: { type: "string" }, description: "Sådant användaren bör kontrollera, på svenska" },
+  },
+};
+
+const BANK_INSTRUCTIONS = `Du är redovisningsassistent för ett litet svenskt företag som bokför enligt BAS-kontoplanen och god redovisningssed.
+Du får en post från företagets kontoutdrag (datum, text från banken och belopp: positivt = insättning, negativt = uttag) och ska föreslå hur den bokförs.
+
+- Utgå i första hand från hur företaget har bokfört liknande poster tidigare (historiken nedan): samma motpart eller samma slags händelse ska bokföras på samma konton och i samma stil. Ange i based_on den verifikation du utgår från.
+- Bankkontot ska ha exakt postens belopp: debet vid insättning, kredit vid uttag.
+- Summa debet ska vara lika med summa kredit. Varje rad har antingen debet eller kredit, den andra är 0.
+- Kontoutdraget visar inte momsen. Dra bara av moms om historiken visar att samma slags köp har moms, och skriv då en varning om att kvitto eller faktura behövs för avdraget.
+- Enskild firma: privata utgifter och överföringar till ägaren bokförs som eget uttag (2013), insättningar från ägaren som egen insättning (2018). Är det oklart om posten är privat, säg det i warnings.
+- Välj den händelsemall som passar bäst i template_id, eller null. Gissa aldrig: är posten oklar, föreslå det mest sannolika och förklara vad användaren behöver kontrollera.`;
+
+export async function suggestBankPostingAi(
+  apiKey: string,
+  tx: { date: string; text: string; amount: string; reference?: string | null; bankAccount: string },
+  ctx: InterpretContext,
+  baseURL?: string,
+): Promise<BankAiSuggestion> {
+  const context = `Företag: ${ctx.companyName} (${ctx.companyForm === "AB" ? "aktiebolag" : "enskild firma"})
+
+Kontoplan (konton företaget använder):
+${ctx.accounts}
+
+Händelsemallar (id: namn [konto, momsbehandling] (nyckelord)):
+${ctx.templates}
+
+Tidigare verifikationer, nyast först (D = debet, K = kredit):
+${ctx.history || "(ingen historik ännu)"}`;
+  const client = new Anthropic({ apiKey, maxRetries: 2, ...(baseURL ? { baseURL } : {}) });
+  const msg = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 8000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "medium", format: { type: "json_schema", schema: BANK_SCHEMA } },
+    system: [
+      { type: "text", text: BANK_INSTRUCTIONS },
+      { type: "text", text: context, cache_control: { type: "ephemeral" } },
+    ],
+    messages: [
+      {
+        role: "user",
+        content: `Bankkonto ${tx.bankAccount}. Post på kontoutdraget:\nDatum: ${tx.date}\nText: ${tx.text}${tx.reference ? `\nReferens: ${tx.reference}` : ""}\nBelopp: ${tx.amount} kr\n\nFöreslå bokföring.`,
+      },
+    ],
+  });
+  if (msg.stop_reason === "refusal") throw new InterpretError("Förslaget avböjdes. Fyll i raderna själv.");
+  if (msg.stop_reason === "max_tokens") throw new InterpretError("Svaret blev för långt och avbröts. Försök igen.");
+  const text = msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  try {
+    return JSON.parse(text) as BankAiSuggestion;
+  } catch {
+    throw new InterpretError("Claude gav ett oväntat svar. Försök igen.");
+  }
+}
