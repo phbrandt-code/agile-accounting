@@ -4,11 +4,14 @@ import { api, attachmentUrl, parseKr, post, sek, shrinkImage, uploadFile, type I
 import { AttachmentViewer } from "./AttachmentViewer";
 import { NewVoucher, type Prefill } from "./NewVoucher";
 
+/** Filtyper som Claude kan läsa (samma som canInterpret i API:t). */
+const INTERPRETABLE = ["application/pdf", "image/jpeg", "image/png", "image/gif", "image/webp"];
+
 const statusText = (i: InboxItem) =>
   i.interpret_status === "pending" ? "Väntar på tolkning"
   : i.interpret_status === "running" ? "Tolkas …"
   : i.interpret_status === "done" ? "Klar att granska"
-  : i.interpret_status === "skipped" ? "Fyll i själv"
+  : i.interpret_status === "skipped" ? (INTERPRETABLE.includes(i.content_type) ? "Inte tolkat, fråga Claude" : "Fyll i själv")
   : "Tolkningen misslyckades";
 
 const cameraName = () => `kvitto-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "")}.jpg`;
@@ -248,6 +251,22 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
   const apply = () => setApplied(fields);
   const changed = JSON.stringify(fields) !== JSON.stringify(applied);
 
+  // Underlag som inte är tolkade (ingen API-nyckel när de laddades upp, eller tolkningen misslyckades) kan skickas till Claude i efterhand.
+  const [asking, setAsking] = useState(false);
+  const canAsk = INTERPRETABLE.includes(item.content_type);
+  async function askClaude() {
+    setError("");
+    setAsking(true);
+    try {
+      await post(`/companies/${companyId}/inbox/${item.id}/interpret`);
+    } catch (e: any) {
+      setError(e.body?.error ?? e.message);
+    } finally {
+      setAsking(false);
+      onChanged();
+    }
+  }
+
   async function act(fn: () => Promise<string>) {
     setError("");
     try {
@@ -281,8 +300,14 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
 
         <div>
           <h3>1. Kontrollera underlaget</h3>
-          {pending && <p className="muted">Claude läser underlaget … (brukar ta 10–30 sekunder)</p>}
-          {item.interpret_error && <p className="warning small">{item.interpret_error}</p>}
+          {(pending || asking) && <p className="muted">Claude läser underlaget … (brukar ta 10–30 sekunder)</p>}
+          {item.interpret_error && !asking && <p className="warning small">{item.interpret_error}</p>}
+          {!it && !pending && !asking && canAsk && (
+            <p className="row">
+              <button className="small-button" onClick={askClaude}>Fråga Claude</button>
+              <span className="muted small">Claude läser av underlaget och föreslår uppgifter och kontering.</span>
+            </p>
+          )}
           {it?.warnings.map((w, i) => <p key={i} className="warning small">⚠ {w}</p>)}
           <div className="fields">
             <label>Datum<input type="date" value={fields.doc_date} onChange={set("doc_date")} onBlur={apply} /></label>
@@ -341,9 +366,7 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
           />
 
           <div className="row">
-            {item.interpret_status !== "skipped" && !pending && (
-              <button className="small-button" onClick={() => post(`/companies/${companyId}/inbox/${item.id}/interpret`).catch(() => undefined).finally(onChanged)}>Tolka igen</button>
-            )}
+            {it && !pending && !asking && <button className="small-button" onClick={askClaude}>Tolka igen</button>}
             {!rejecting ? <button className="small-button" onClick={() => setRejecting(true)}>Avvisa …</button> : (
               <span className="row">
                 <select value={reason} onChange={(e) => setReason(e.target.value)}>
