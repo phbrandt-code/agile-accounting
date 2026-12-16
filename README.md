@@ -160,7 +160,7 @@ Utan inställningarna nedan svarar den med 503 överallt utom på den egna dator
 Workern kontrollerar då Access-token (`Cf-Access-Jwt-Assertion`) på varje anrop, och att e-postadressen i den
 finns i `ACCESS_ALLOWED_EMAILS`. En för bred Access-policy räcker alltså inte för att nå bokföringen.
 Lokalt (`wrangler dev`) släpps anrop till localhost igenom eftersom `LOCAL_DEV` är `"true"` i wranglers
-översta `vars`. Den finns inte under `env.production`.
+översta `vars`. Under `env.production` är den `"false"`, och bara exakt `"true"` släpper igenom localhost.
 
 ### Säkerhet i Workern
 

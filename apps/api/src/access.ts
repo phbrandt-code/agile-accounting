@@ -65,8 +65,8 @@ export const allowedEmails = (env: Env) =>
   (env.ACCESS_ALLOWED_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 /**
- * Lokal utveckling utan Access. Kräver både att LOCAL_DEV är "true" (bara i wranglers översta vars,
- * inte under env.production) och att adressen är den egna datorn. Värdnamnet ensamt räcker inte,
+ * Lokal utveckling utan Access. Kräver både att LOCAL_DEV är "true" (bara i wranglers översta vars;
+ * under env.production är den "false") och att adressen är den egna datorn. Värdnamnet ensamt räcker inte,
  * eftersom Host-headern kan sättas av den som anropar.
  */
 export const isLocalDev = (env: Env, url: string) => env.LOCAL_DEV === "true" && LOCAL.has(new URL(url).hostname);
