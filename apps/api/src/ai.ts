@@ -157,6 +157,16 @@ function base64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
+/**
+ * Vissa program lägger några byte skräp före "%PDF-". PDF-läsare godtar det (och uppladdningen också),
+ * men Claudes API kräver att filen börjar med %PDF. Skickar därför filen från huvudet; originalet sparas orört.
+ */
+export function pdfFromHeader(bytes: Uint8Array): Uint8Array {
+  const head = String.fromCharCode(...bytes.subarray(0, Math.min(bytes.length, 1024)));
+  const i = head.indexOf("%PDF-");
+  return i > 0 ? bytes.subarray(i) : bytes;
+}
+
 export class InterpretError extends Error {}
 
 /** Tar bort vinkelparenteser så att text från utomstående inte kan stänga taggen den står i. */
@@ -171,7 +181,7 @@ export async function interpretDocument(
   if (!canInterpret(file.contentType)) throw new InterpretError(`Filtypen ${file.contentType} kan inte tolkas automatiskt. Fyll i uppgifterna själv.`);
   const limit = file.contentType === "application/pdf" ? 20 * 1024 * 1024 : 3.75 * 1024 * 1024;
   if (file.bytes.length > limit) throw new InterpretError("Filen är för stor för att tolkas automatiskt. Fyll i uppgifterna själv.");
-  const data = base64(file.bytes);
+  const data = base64(file.contentType === "application/pdf" ? pdfFromHeader(file.bytes) : file.bytes);
   const doc: Anthropic.Beta.BetaContentBlockParam =
     file.contentType === "application/pdf"
       ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } }

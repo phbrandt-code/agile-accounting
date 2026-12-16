@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { allowedEmails, isLocalDev, requireAccess } from "../src/access";
+import { pdfFromHeader } from "../src/ai";
 import { contentMatches } from "../src/attachments";
 import type { AppEnv, Env } from "../src/env";
 import { sameOriginOnly, securityHeaders } from "../src/security";
@@ -90,5 +91,12 @@ describe("Filtyp mot innehåll", () => {
   it("nekar fel innehåll", () => {
     expect(contentMatches("application/pdf", b("<html><script>"))).toBe(false);
     expect(contentMatches("image/png", b("<svg onload=x>"))).toBe(false);
+  });
+  it("PDF med skräp före huvudet godtas och skickas till Claude från %PDF", () => {
+    const withJunk = b("\x0a\x8c\xa8\x03%PDF-1.5\n...");
+    expect(contentMatches("application/pdf", withJunk)).toBe(true);
+    expect(String.fromCharCode(...pdfFromHeader(withJunk).subarray(0, 5))).toBe("%PDF-");
+    const clean = b("%PDF-1.7\n");
+    expect(pdfFromHeader(clean)).toBe(clean);
   });
 });
