@@ -16,6 +16,10 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   /** Cloudflare Access: applikationens Audience (AUD) Tag. */
   ACCESS_AUD?: string;
+  /** E-postadresser (kommaseparerade) som får använda appen via Access. Krävs med låtsas-BankID bakom Access. Sätts som secret. */
+  ACCESS_ALLOWED_EMAILS?: string;
+  /** "true" bara vid lokal utveckling (wranglers översta vars). Släpper igenom anrop till localhost utan Access. */
+  LOCAL_DEV?: string;
   /** Egen API-nyckel för Claude (secret). Utan den tolkas underlag inte automatiskt. */
   ANTHROPIC_API_KEY?: string;
   /** Bara för test mot en låtsasserver. */
@@ -32,4 +36,4 @@ export interface User {
   name: string;
 }
 
-export type AppEnv = { Bindings: Env; Variables: { user: User } };
+export type AppEnv = { Bindings: Env; Variables: { user: User; /** E-post från Cloudflare Access-token, om Access användes. */ accessEmail?: string } };

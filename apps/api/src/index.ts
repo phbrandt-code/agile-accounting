@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireAccess } from "./access";
+import { sameOriginOnly, securityHeaders } from "./security";
 import { auth, requireUser } from "./auth";
 import { bankIdTransport } from "./bankid";
 import { attachments } from "./attachments";
@@ -14,13 +15,14 @@ import type { AppEnv } from "./env";
 
 const app = new Hono<AppEnv>();
 
+app.use("*", securityHeaders);
 // Allt, även webbsidorna, går genom kontrollen av Cloudflare Access.
 app.use("*", requireAccess);
 
+app.use("/api/*", sameOriginOnly);
 app.use("/api/*", async (c, next) => {
   await next();
   c.header("Cache-Control", "no-store");
-  c.header("X-Content-Type-Options", "nosniff");
 });
 
 app.get("/api/health", (c) =>
