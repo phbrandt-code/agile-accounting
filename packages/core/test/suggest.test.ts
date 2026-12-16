@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyDigest, scaleRows, suggestionRows } from "../src";
+import { checkBasedOn, historyDigest, scaleRows, suggestionRows } from "../src";
 
 const it_ = [{ account: "2018", amount: -93375 }, { account: "2640", amount: 18675 }, { account: "6540", amount: 74700 }];
 const eu = [{ account: "2018", amount: -42319 }, { account: "2614", amount: -10580 }, { account: "2645", amount: 10580 }, { account: "4535", amount: 42319 }];
@@ -41,4 +41,21 @@ it("historyDigest", () => {
   ]);
   expect(d.split("\n")[0]).toBe('2024 V8 2024-02-29 "Inköp tjänster inom EU 25%": 2018 K 423,19; 2614 K 105,80; 2645 D 105,80; 4535 D 423,19');
   expect(d).toContain("[Loopia]");
+});
+
+describe("checkBasedOn", () => {
+  const history = [{ ref: "2024 V22", date: "2024-03-01", text: "Loopia", rows: [{ account: "6540", amount: 74700 }, { account: "2640", amount: 18675 }, { account: "1930", amount: -93375 }] }];
+  it("godtar en hänvisning som finns och har samma konton", () => {
+    expect(checkBasedOn("2024 V22", [{ account: "6540", amount: 100 }, { account: "1930", amount: -100 }], history)).toEqual({ valid: true, warnings: [] });
+  });
+  it("varnar för en hänvisning som inte finns", () => {
+    const r = checkBasedOn("2023 V1", [], history);
+    expect(r.valid).toBe(false);
+    expect(r.warnings[0]).toContain("finns inte");
+  });
+  it("varnar för konton som inte finns på verifikationen", () => {
+    const r = checkBasedOn("2024 V22", [{ account: "2013", amount: 100 }, { account: "1930", amount: -100 }], history);
+    expect(r.valid).toBe(true);
+    expect(r.warnings[0]).toContain("2013");
+  });
 });

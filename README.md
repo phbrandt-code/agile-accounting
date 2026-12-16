@@ -151,7 +151,24 @@ Utan inställningarna nedan svarar den med 503 överallt utom på den egna dator
    Teamets adress (`https://<team>.cloudflareaccess.com`) står under **Settings** > **Team name and domain**.
 3. Fyll i `ACCESS_TEAM_DOMAIN` och `ACCESS_AUD` under `env.production.vars` och kör `npm run deploy:prod -w @aa/api` igen.
 
-Workern kontrollerar då Access-token (`Cf-Access-Jwt-Assertion`) på varje anrop, så appen kan inte nås förbi Access.
+4. Ange vilka e-postadresser som får använda appen (kommaseparerade). Värdet hålls utanför repot som secret:
+   ```
+   npx wrangler secret put ACCESS_ALLOWED_EMAILS --env production
+   ```
+   Med låtsas-BankID svarar appen med 503 tills listan finns.
+
+Workern kontrollerar då Access-token (`Cf-Access-Jwt-Assertion`) på varje anrop, och att e-postadressen i den
+finns i `ACCESS_ALLOWED_EMAILS`. En för bred Access-policy räcker alltså inte för att nå bokföringen.
+Lokalt (`wrangler dev`) släpps anrop till localhost igenom eftersom `LOCAL_DEV` är `"true"` i wranglers
+översta `vars`. Den finns inte under `env.production`.
+
+### Säkerhet i Workern
+
+- Anrop som ändrar data måste komma från appens egna sidor (kontroll av `Sec-Fetch-Site` och `Origin`).
+- Alla svar får säkerhetsheaders (CSP, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
+- Uppladdade underlag kontrolleras så att innehållet stämmer med filändelsen.
+- Text i underlag och på bankposter behandlas som data i anropen till Claude, och ett förslag som hänvisar
+  till en tidigare verifikation som inte finns, eller använder andra konton än den, får en varning.
 
 ## BankID
 

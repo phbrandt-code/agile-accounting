@@ -109,6 +109,9 @@ export function parseHtmlTable(html: string): string[][] {
 
 // ---------- .xlsx (zip med XML) ----------
 
+/** Största tillåtna storlek för en uppackad del av en xlsx-fil. */
+export const MAX_UNZIPPED = 50 * 1024 * 1024;
+
 interface ZipEntry { name: string; method: number; compressed: number; offset: number }
 
 function zipEntries(b: Uint8Array): ZipEntry[] {
@@ -141,8 +144,25 @@ async function zipRead(b: Uint8Array, e: ZipEntry): Promise<string> {
   if (e.method === 0) return new TextDecoder().decode(data);
   if (e.method !== 8) throw new Error("Okänd komprimering i xlsx-filen");
   const DS = (globalThis as unknown as { DecompressionStream: new (f: string) => { readable: unknown; writable: unknown } }).DecompressionStream;
-  const stream = new Blob([data as never]).stream().pipeThrough(new DS("deflate-raw") as never);
-  return new TextDecoder().decode(await new Response(stream as never).arrayBuffer());
+  const stream = new Blob([data as never]).stream().pipeThrough(new DS("deflate-raw") as never) as ReadableStream<Uint8Array>;
+  // Tak för uppackad storlek, så att en "zip-bomb" (liten fil som packas upp till gigabyte) inte fyller minnet.
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_UNZIPPED) {
+      await reader.cancel();
+      throw new Error("xlsx-filen är för stor uppackad");
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) out.set(p, (at += p.length) - p.length);
+  return new TextDecoder().decode(out);
 }
 
 const colIndex = (ref: string) => {

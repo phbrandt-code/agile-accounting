@@ -88,3 +88,21 @@ export function historyDigest(vouchers: HistoryVoucher[], max = 300): string {
     })
     .join("\n");
 }
+
+/**
+ * Kontrollerar Claudes hänvisning till en tidigare verifikation (based_on). Underlaget kan innehålla text som
+ * försöker styra förslaget, så hänvisningen godtas bara om verifikationen finns i historiken, och förslaget
+ * varnas om det använder konton som den verifikationen inte har.
+ */
+export function checkBasedOn(basedOn: string | null | undefined, rows: DraftRow[], history: HistoryVoucher[]): { valid: boolean; warnings: string[] } {
+  if (!basedOn) return { valid: false, warnings: [] };
+  const ref = basedOn.trim();
+  const v = history.find((h) => h.ref === ref);
+  if (!v) return { valid: false, warnings: [`Förslaget säger sig bygga på ${ref}, men den verifikationen finns inte bland de tidigare. Kontrollera konteringen.`] };
+  const had = new Set(v.rows.map((r) => r.account));
+  const extra = [...new Set(rows.map((r) => r.account))].filter((a) => !had.has(a));
+  return {
+    valid: true,
+    warnings: extra.length ? [`Förslaget använder ${extra.length === 1 ? "konto" : "konton"} ${extra.join(", ")}, som inte finns på ${ref}. Kontrollera att det stämmer.`] : [],
+  };
+}

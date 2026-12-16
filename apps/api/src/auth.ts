@@ -63,7 +63,7 @@ auth.post("/bankid/collect", async (c) => {
   const expires = new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").bind(await sha256Hex(token), user.id, expires),
-    audit(c.env.DB, { userId: user.id, action: "login", details: { method: "bankid", mode: c.env.BANKID_MODE } }),
+    audit(c.env.DB, { userId: user.id, action: "login", details: { method: "bankid", mode: c.env.BANKID_MODE, accessEmail: c.get("accessEmail") ?? null } }),
   ]);
   setCookie(c, COOKIE, token, { httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", path: "/", maxAge: SESSION_HOURS * 3600 });
   return c.json({ status: "complete", user: { id: user.id, name: user.name } });

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  applyTemplate, bankFingerprints, documentCandidates, formatAmount, formatSek, historyDigest, isPaymentAccount, parseBankStatement, scaleRows,
+  applyTemplate, bankFingerprints, checkBasedOn, documentCandidates, formatAmount, formatSek, historyDigest, isPaymentAccount, parseBankStatement, scaleRows,
   SOURCES, suggestBankPosting, suggestionRows, templateById, templateCatalog, uniquePairs, voucherCandidates,
   type BankSuggestion, type BankTransaction, type BookedBankRow, type DraftRow, type Source,
 } from "@aa/core";
@@ -402,7 +402,9 @@ bank.post("/:cid/bank/transactions/:tid/suggest", async (c) => {
       { companyName: company?.name ?? "", companyForm: company?.form ?? "EF", accounts: accounts.results.map((a) => `${a.number} ${a.name}`).join("\n"), history: historyDigest(history), templates: templateCatalog() },
       c.env.ANTHROPIC_BASE_URL,
     );
-    const warnings = [...r.warnings];
+    const basedOn = checkBasedOn(r.based_on, suggestionRows(r.rows), history);
+    if (!basedOn.valid) r.based_on = null;
+    const warnings = [...basedOn.warnings, ...r.warnings];
     let rows = suggestionRows(r.rows);
     let sources: Source[] = [SOURCES.bas];
     let level = "ai";

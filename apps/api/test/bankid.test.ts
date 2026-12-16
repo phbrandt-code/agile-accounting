@@ -64,6 +64,7 @@ describe("Vägen till BankID", () => {
 });
 
 describe("BankID-reläet", () => {
+  const json = { "Content-Type": "application/json" };
   async function start(secret = "") {
     const seen: string[] = [];
     const server = createRelay({ secret, apiUrl: "x" }, { forward: async (m: string, b: string) => (seen.push(`${m} ${b}`), { status: 200, body: '{"ok":1}' }) });
@@ -74,8 +75,8 @@ describe("BankID-reläet", () => {
 
   it("skickar bara vidare BankID:s metoder", async () => {
     const r = await start();
-    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}" })).status).toBe(200);
-    expect((await fetch(`${r.url}/../etc`, { method: "POST", body: "{}" })).status).toBe(404);
+    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}", headers: json })).status).toBe(200);
+    expect((await fetch(`${r.url}/../etc`, { method: "POST", body: "{}", headers: json })).status).toBe(404);
     expect((await fetch(`${r.url}/collect`)).status).toBe(404);
     expect(r.seen).toEqual(["auth {}"]);
     await r.close();
@@ -83,8 +84,16 @@ describe("BankID-reläet", () => {
 
   it("kräver hemligheten om den är satt", async () => {
     const r = await start("abc");
-    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}" })).status).toBe(401);
-    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}", headers: { "X-Relay-Secret": "abc" } })).status).toBe(200);
+    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}", headers: json })).status).toBe(401);
+    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}", headers: { ...json, "X-Relay-Secret": "abc" } })).status).toBe(200);
+    await r.close();
+  });
+
+  it("tar inte emot anrop från webbläsare eller utan JSON", async () => {
+    const r = await start();
+    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}", headers: { ...json, Origin: "https://evil.example" } })).status).toBe(403);
+    expect((await fetch(`${r.url}/auth`, { method: "POST", body: "{}", headers: { "Content-Type": "text/plain" } })).status).toBe(415);
+    expect(r.seen).toEqual([]);
     await r.close();
   });
 

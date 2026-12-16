@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { checkRows, sniHint, historyDigest, kronorToOre, paymentAccountFor, SOURCES, suggestionRows, TEMPLATE_ACCOUNT_NAMES, templateById, templateCatalog, type HistoryVoucher, type Source } from "@aa/core";
+import { checkBasedOn, checkRows, sniHint, historyDigest, kronorToOre, paymentAccountFor, SOURCES, suggestionRows, TEMPLATE_ACCOUNT_NAMES, templateById, templateCatalog, type HistoryVoucher, type Source } from "@aa/core";
 import { Hono } from "hono";
 import { canInterpret, InterpretError, interpretDocument, type Interpretation, type Proposal } from "./ai";
 import { store } from "./attachments";
@@ -217,14 +217,17 @@ function makeProposal(r: Interpretation, history: HistoryVoucher[], total: numbe
   const company = scb && "sni" in scb ? scb : null;
   const hint = sniHint(company?.sni[0]);
   // Valde Claude ingen mall men branschen pekar ut en enda, används den.
+  // Hänvisningen till en tidigare verifikation godtas bara om den finns (underlaget kan försöka styra förslaget).
+  const basedOn = checkBasedOn(r.suggestion.based_on, suggestionRows(r.suggestion.rows), history);
+  if (!basedOn.valid) r.suggestion.based_on = null;
   let template = templateById(r.template_id);
   if (!template && !r.suggestion.based_on && hint?.templates.length === 1) template = templateById(hint.templates[0]);
   const level: Proposal["level"] = r.suggestion.based_on ? "history" : template ? "template" : "ai";
   const sources: Source[] = [...(template?.sources ?? [])];
-  let checks: string[] = [];
+  let checks: string[] = [...basedOn.warnings];
   if (level !== "template") {
     const c = checkRows(suggestionRows(r.suggestion.rows), { date: r.date ?? new Date().toISOString().slice(0, 10), total: total ?? 0, vat, sellerCountry: r.seller_country });
-    checks = c.warnings;
+    checks.push(...c.warnings);
     for (const s of c.sources) if (!sources.some((x) => x.url === s.url)) sources.push(s);
   }
   if (!sources.some((x) => x.url === SOURCES.bas.url)) sources.push(SOURCES.bas);

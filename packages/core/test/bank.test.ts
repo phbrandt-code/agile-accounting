@@ -125,6 +125,11 @@ it("xlsx med delade strängar och datum som tal", async () => {
   expect(s.transactions).toEqual([{ date: "2024-12-12", text: "LOOPIA AB", amount: -24875 }]);
 });
 
+it("xlsx som packas upp till för mycket stoppas (zip-bomb)", async () => {
+  const file = zip({ "xl/sharedStrings.xml": "<sst>" + " ".repeat(51 * 1024 * 1024) + "</sst>" });
+  await expect(parseBankStatement(file)).rejects.toThrow(/för stor uppackad/);
+});
+
 it("camt.053: bokförda poster, saldon, motpart och referens", async () => {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt>

@@ -21,6 +21,32 @@ const TYPES: Record<string, string> = {
 
 export const contentTypeFor = (name: string) => TYPES[name.split(".").pop()?.toLowerCase() ?? ""];
 
+const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+
+/** Kontrollerar att filens innehåll är den typ som filändelsen säger (de första byten, "magiska tal"). */
+export function contentMatches(type: string, b: Uint8Array): boolean {
+  switch (type) {
+    case "application/pdf":
+      // %PDF ska komma tidigt, men vissa program lägger skräp före.
+      return ascii(b, 0, Math.min(b.length, 1024)).includes("%PDF-");
+    case "image/jpeg":
+      return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+    case "image/png":
+      return ascii(b, 0, 8) === "\x89PNG\r\n\x1a\n";
+    case "image/gif":
+      return ascii(b, 0, 4) === "GIF8";
+    case "image/webp":
+      return ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 12) === "WEBP";
+    case "image/tiff":
+      return ascii(b, 0, 4) === "II*\x00" || ascii(b, 0, 4) === "MM\x00*";
+    case "image/heic":
+    case "image/heif":
+      return ascii(b, 4, 8) === "ftyp";
+    default:
+      return false;
+  }
+}
+
 /** "V12.pdf", "V12_2.jpg", "v 12 (1).png" -> { series: "V", number: 12 } */
 export function voucherRefFromName(name: string): { series: string; number: number } | null {
   const base = name.split(/[\\/]/).pop() ?? name;
@@ -38,6 +64,7 @@ export async function store(c: Context<AppEnv>, cid: string, voucherId: string |
   if (!type) return { ok: false as const, status: 415, message: `Filtypen stöds inte: ${name}` };
   if (bytes.length === 0) return { ok: false as const, status: 400, message: "Tom fil" };
   if (bytes.length > MAX_BYTES) return { ok: false as const, status: 413, message: "Filen är större än 25 MB" };
+  if (!contentMatches(type, bytes)) return { ok: false as const, status: 415, message: `Innehållet i ${name} stämmer inte med filändelsen` };
   const sha = await sha256Hex(bytes);
   const dup = await c.env.DB.prepare("SELECT id FROM attachments WHERE company_id = ? AND voucher_id IS ? AND sha256 = ?")
     .bind(cid, voucherId, sha)
@@ -106,7 +133,7 @@ attachments.get("/:cid/attachments/:aid", async (c) => {
     headers: {
       "Content-Type": a.content_type,
       "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(a.file_name)}`,
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'",
       "X-Frame-Options": "SAMEORIGIN",

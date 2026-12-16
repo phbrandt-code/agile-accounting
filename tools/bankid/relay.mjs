@@ -98,6 +98,10 @@ export function createRelay(cfg, { forward } = {}) {
     const method = (req.url ?? "").replace(/^\/+/, "").split("?")[0];
     if (req.method === "GET" && method === "health") return reply(res, 200, { ok: true, apiUrl: cfg.apiUrl });
     if (req.method !== "POST" || !METHODS.has(method)) return reply(res, 404, { errorCode: "notFound", details: "Tillåtna metoder: POST /auth, /sign, /collect, /cancel" });
+    // Bara Workern ska kunna anropa reläet, inte en webbsida i din webbläsare. Webbläsare skickar alltid Origin
+    // vid POST, och kan inte skicka application/json till en annan adress utan förfrågan som reläet inte besvarar.
+    if (req.headers.origin) return reply(res, 403, { errorCode: "forbidden", details: "Anrop från webbläsare tas inte emot" });
+    if (!/^application\/json\b/i.test(String(req.headers["content-type"] ?? ""))) return reply(res, 415, { errorCode: "unsupportedMediaType", details: "Content-Type ska vara application/json" });
     if (cfg.secret) {
       const given = Buffer.from(String(req.headers["x-relay-secret"] ?? ""));
       const want = Buffer.from(cfg.secret);

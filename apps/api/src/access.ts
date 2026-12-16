@@ -15,11 +15,17 @@ const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 interface Jwk { kid: string; kty: string; n: string; e: string; alg?: string }
 let keyCache: { url: string; at: number; keys: Map<string, CryptoKey> } | null = null;
+/** Bara för tester. */
+export const resetAccessKeyCache = () => void (keyCache = null);
 
 async function accessKeys(teamDomain: string, fetcher: typeof fetch = fetch, kid?: string): Promise<Map<string, CryptoKey>> {
   const url = `${teamDomain.replace(/\/+$/, "")}/cdn-cgi/access/certs`;
   // Nycklarna byts regelbundet: hämta igen efter en timme, eller om nyckeln inte finns bland de sparade.
-  if (keyCache && keyCache.url === url && Date.now() - keyCache.at < 3600_000 && (!kid || keyCache.keys.has(kid))) return keyCache.keys;
+  // Ett okänt nyckel-id ger ny hämtning högst en gång i minuten, så att falska token inte kan tvinga fram en hämtning per anrop.
+  if (keyCache && keyCache.url === url) {
+    const age = Date.now() - keyCache.at;
+    if (age < 3600_000 && (!kid || keyCache.keys.has(kid) || age < 60_000)) return keyCache.keys;
+  }
   const res = await fetcher(url);
   if (!res.ok) throw new Error(`Kunde inte hämta Access-nycklar (${res.status})`);
   const { keys } = (await res.json()) as { keys: Jwk[] };
@@ -54,21 +60,44 @@ export async function verifyAccessJwt(token: string, teamDomain: string, aud: st
 
 export const accessConfigured = (env: Env) => !!(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD);
 
+/** E-postadresser som får använda appen (ACCESS_ALLOWED_EMAILS, kommaseparerade). Tom lista = ingen begränsning. */
+export const allowedEmails = (env: Env) =>
+  (env.ACCESS_ALLOWED_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+/**
+ * Lokal utveckling utan Access. Kräver både att LOCAL_DEV är "true" (bara i wranglers översta vars,
+ * inte under env.production) och att adressen är den egna datorn. Värdnamnet ensamt räcker inte,
+ * eftersom Host-headern kan sättas av den som anropar.
+ */
+export const isLocalDev = (env: Env, url: string) => env.LOCAL_DEV === "true" && LOCAL.has(new URL(url).hostname);
+
 export const requireAccess: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const host = new URL(c.req.url).hostname;
-  if (LOCAL.has(host)) return next();
+  if (isLocalDev(c.env, c.req.url)) return next();
   if (!accessConfigured(c.env)) {
     if (c.env.BANKID_MODE === "mock") {
       return c.text("Appen är inte skyddad: Cloudflare Access är inte inställt (ACCESS_TEAM_DOMAIN och ACCESS_AUD). Se README, Driftsätta på Cloudflare.", 503);
     }
     return next(); // Riktigt BankID skyddar inloggningen.
   }
+  const allowed = allowedEmails(c.env);
+  if (c.env.BANKID_MODE === "mock" && !allowed.length) {
+    // Med låtsas-BankID är Access det enda skyddet. Då måste appen själv veta vem som får komma in,
+    // så att en för bred Access-policy inte räcker för att nå bokföringen.
+    return c.text("Appen är inte skyddad: ACCESS_ALLOWED_EMAILS saknas (se README, Driftsätta på Cloudflare).", 503);
+  }
   const token = c.req.header("Cf-Access-Jwt-Assertion");
   if (!token) return c.text("Inloggning via Cloudflare Access krävs", 403);
+  let email: string;
   try {
-    await verifyAccessJwt(token, c.env.ACCESS_TEAM_DOMAIN!, c.env.ACCESS_AUD!);
+    email = await verifyAccessJwt(token, c.env.ACCESS_TEAM_DOMAIN!, c.env.ACCESS_AUD!);
   } catch (e) {
-    return c.text(`Åtkomst nekad: ${(e as Error).message}`, 403);
+    console.warn("access", (e as Error).message);
+    return c.text("Åtkomst nekad", 403);
   }
+  if (allowed.length && !allowed.includes(email.toLowerCase())) {
+    console.warn("access: e-postadressen finns inte i ACCESS_ALLOWED_EMAILS");
+    return c.text("Åtkomst nekad", 403);
+  }
+  c.set("accessEmail", email);
   return next();
 };
