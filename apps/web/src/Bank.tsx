@@ -8,7 +8,7 @@ interface Row { account: string; amount: number }
 interface Source { title: string; url: string }
 interface Suggestion { level: "history" | "rule" | "ai" | "template"; text: string; based_on: string | null; rows: Row[]; note: string; warnings: string[]; sources: Source[] }
 interface Candidate { id: string; ref: string; date: string; text: string }
-interface Doc { id: string; attachment_id: string; date: string | null; supplier: string | null; description: string | null; total_ore: number; file_name: string; content_type: string; text: string; rows: Row[]; sources: Source[] }
+interface Doc { id: string; attachment_id: string; interpreted: boolean; date: string | null; supplier: string | null; description: string | null; total_ore: number; file_name: string; content_type: string; text: string; rows: Row[]; sources: Source[] }
 interface Tx {
   id: string; date: string; tx_date: string | null; text: string; reference: string | null; amount_ore: number; balance_ore: number | null;
   status: Status; voucher_ref: string | null; note: string | null;
@@ -21,6 +21,7 @@ interface Overview {
   imports: { id: string; file_name: string; period_from: string; period_to: string; tx_count: number; new_count: number; created_at: string }[];
   balance: { date: string; bank: number; books: number | null } | null;
   ai: boolean;
+  uninterpreted: { id: string; file_name: string; interpret_status: string; interpret_error: string | null }[];
 }
 interface ImportResult { ok: boolean; message?: string; from: string; to: string; total: number; added: number; duplicates: number; matched: number; warnings: string[]; bankAccount: string | null; columns: Record<string, string> | null }
 
@@ -67,6 +68,21 @@ export function Bank({ companyId, years, onPosted }: { companyId: string; years:
       setError(e instanceof ApiError ? e.body?.message ?? e.message : e.message);
     }
     setBusy("");
+  }
+
+  /** Tolkar underlag i kön med Claude, ett i taget, och läser sedan om bankposterna så att de kan matchas. */
+  async function interpretAll(ids: string[]) {
+    setError("");
+    let failed = 0;
+    for (const [i, id] of ids.entries()) {
+      setBusy(`Claude läser underlag ${i + 1} av ${ids.length} … (brukar ta 10–30 sekunder per underlag)`);
+      const r = await post<{ ok: boolean }>(`/companies/${companyId}/inbox/${id}/interpret`).catch(() => ({ ok: false }));
+      if (!r.ok) failed++;
+    }
+    setBusy("");
+    if (failed) setError(`${failed} underlag kunde inte tolkas. Öppna dem i fliken Att bokföra och fyll i uppgifterna själv.`);
+    await load();
+    onPosted();
   }
 
   const done = async (msg?: string) => {
@@ -119,6 +135,20 @@ export function Bank({ companyId, years, onPosted }: { companyId: string; years:
             : diff === 0 ? `Bokfört saldo samma dag: ${sek(ov.balance.books)} kr. Det stämmer.`
             : `Bokfört saldo samma dag: ${sek(ov.balance.books)} kr. Skillnad ${sek(diff!)} kr${ov.counts.open ? ", stäm av posterna nedan" : ""}.`}
         </p>
+      )}
+
+      {ov.uninterpreted.length > 0 && (
+        <div className="matches">
+          <span className="small">
+            {ov.uninterpreted.length === 1 ? "1 underlag" : `${ov.uninterpreted.length} underlag`} i kön är inte tolkade ({ov.uninterpreted.map((u) => u.file_name).join(", ")}).
+            De saknar belopp och kan därför inte matchas mot bankposterna.
+          </span>
+          {ov.ai ? (
+            <div className="row">
+              <button className="small-button primary" disabled={!!busy} onClick={() => interpretAll(ov.uninterpreted.map((u) => u.id))}>Fråga Claude</button>
+            </div>
+          ) : <span className="muted small">Lägg in en API-nyckel för Claude (ANTHROPIC_API_KEY) eller fyll i beloppen i fliken Att bokföra.</span>}
+        </div>
       )}
 
       <nav className="tabs">
@@ -229,6 +259,11 @@ function Reconcile({ companyId, tx, years, ai, account, onDone, onSuggested }: {
           {tx.documents.map((d) => (
             <div key={d.id} className="row small">
               <span>📎 <button className="link" onClick={() => setView({ id: d.attachment_id, file_name: d.file_name, content_type: d.content_type })}>{d.supplier ?? d.file_name}</button> {d.date} {d.description}</span>
+              {!d.interpreted && ai && (
+                <button className="small-button" disabled={asking} onClick={() => { setAsking(true); setError(""); run(() => post<{ ok: boolean }>(`/companies/${companyId}/inbox/${d.id}/interpret`).then((r) => { if (!r.ok) throw new Error("Underlaget kunde inte tolkas. Fyll i raderna själv."); onSuggested(); })).finally(() => setAsking(false)); }}>
+                  {asking ? "Claude läser …" : "Fråga Claude"}
+                </button>
+              )}
               <button className="small-button primary" onClick={() => setForm({ heading: `Bokför ${d.supplier ?? "underlaget"} mot bankposten`, inboxItemId: d.id, prefill: toPrefill(tx.date, d.text, d.rows.length ? d.rows : [{ account, amount: tx.amount_ore }]) })}>
                 Bokför med underlaget
               </button>

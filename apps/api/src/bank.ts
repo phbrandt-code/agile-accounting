@@ -92,12 +92,22 @@ bank.get("/:cid/bank", async (c) => {
       .all<{ number: string; name: string }>()
   ).results;
   const account = c.req.query("account") ?? (accounts.some((a) => a.number === "1930") ? "1930" : accounts[0]?.number ?? "1930");
-  const [counts, imports] = await Promise.all([
+  const [counts, imports, uninterpreted] = await Promise.all([
     db.prepare("SELECT status, COUNT(*) AS n FROM bank_transactions WHERE company_id = ? AND account = ? GROUP BY status").bind(cid, account).all<{ status: string; n: number }>(),
     db
       .prepare("SELECT id, file_name, format, bank_account, period_from, period_to, opening_ore, closing_ore, tx_count, new_count, created_at FROM bank_imports WHERE company_id = ? AND account = ? ORDER BY created_at DESC LIMIT 20")
       .bind(cid, account)
       .all<{ id: string; period_to: string | null; closing_ore: number | null }>(),
+    // Underlag i kön utan belopp (inte tolkade) kan inte matchas mot bankposterna förrän de tolkas.
+    db
+      .prepare(
+        `SELECT i.id, a.file_name, i.interpret_status, i.interpret_error FROM inbox_items i JOIN attachments a ON a.id = i.attachment_id
+         WHERE i.company_id = ? AND i.status = 'open' AND i.total_ore IS NULL AND i.interpret_status <> 'running'
+           AND (a.content_type = 'application/pdf' OR a.content_type IN ('image/jpeg', 'image/png', 'image/gif', 'image/webp'))
+         ORDER BY i.created_at LIMIT 50`,
+      )
+      .bind(cid)
+      .all<{ id: string; file_name: string; interpret_status: string; interpret_error: string | null }>(),
   ]);
   // Avstämning av saldot: bankens saldo vid periodens slut mot bokfört saldo samma dag.
   const latest = imports.results.find((i) => i.period_to && i.closing_ore != null);
@@ -109,6 +119,7 @@ bank.get("/:cid/bank", async (c) => {
     imports: imports.results,
     balance,
     ai: !!c.env.ANTHROPIC_API_KEY,
+    uninterpreted: uninterpreted.results,
   });
 });
 
@@ -259,7 +270,7 @@ bank.get("/:cid/bank/transactions", async (c) => {
         candidates: voucherCandidates(tx, rows).slice(0, 5),
         documents: documentCandidates(tx, docList)
           .slice(0, 3)
-          .map((d) => ({ id: d.id, attachment_id: d.attachment_id, date: d.doc_date, supplier: d.supplier, description: d.description, total_ore: d.total_ore, file_name: d.file_name, content_type: d.content_type, ...documentRows(d, account, -t.amount_ore) })),
+          .map((d) => ({ id: d.id, attachment_id: d.attachment_id, interpreted: !!d.interpretation, date: d.doc_date, supplier: d.supplier, description: d.description, total_ore: d.total_ore, file_name: d.file_name, content_type: d.content_type, ...documentRows(d, account, -t.amount_ore) })),
         suggestion: stored ?? suggestBankPosting(tx, account, history),
       };
     }),
