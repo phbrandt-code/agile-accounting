@@ -60,7 +60,9 @@
         "MOCK_NAME": "Test Testsson",
         // Från Zero Trust > Access > Applications (fylls i efter att Access slagits på).
         "ACCESS_TEAM_DOMAIN": "https://bitter-brook-adf1.cloudflareaccess.com",
-        "ACCESS_AUD": "e63504ec7ad37b8ae7b684daa3462a602bdc58eadb48b7d97839d5faf98500ac"
+        "ACCESS_AUD": "e63504ec7ad37b8ae7b684daa3462a602bdc58eadb48b7d97839d5faf98500ac",
+        // Aldrig "true" här: då släpps anrop till localhost igenom utan Cloudflare Access.
+        "LOCAL_DEV": "false"
         // ACCESS_ALLOWED_EMAILS sätts som secret: npx wrangler secret put ACCESS_ALLOWED_EMAILS --env production
       }
     }
