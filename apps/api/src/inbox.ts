@@ -37,10 +37,17 @@ interface ItemRow {
   file_name: string;
   content_type: string;
   voucher_ref: string | null;
+  copy_of_attachment: string | null;
+  shared_with: string | null;
+  open_copies: number;
 }
 
 const ITEM_SELECT = `SELECT i.*, a.file_name, a.content_type,
-  (SELECT v.series || v.number || ' (' || substr(v.date, 1, 4) || ')' FROM vouchers v WHERE v.id = i.voucher_id) AS voucher_ref
+  (SELECT v.series || v.number || ' (' || substr(v.date, 1, 4) || ')' FROM vouchers v WHERE v.id = i.voucher_id) AS voucher_ref,
+  (SELECT group_concat(v.series || v.number || ' (' || substr(v.date, 1, 4) || ')', ', ') FROM attachments a2 JOIN vouchers v ON v.id = a2.voucher_id
+     WHERE a2.company_id = a.company_id AND a2.sha256 = a.sha256 AND a2.id <> a.id) AS shared_with,
+  (SELECT COUNT(*) FROM inbox_items i2 JOIN attachments a3 ON a3.id = i2.attachment_id
+     WHERE i2.company_id = i.company_id AND i2.status = 'open' AND a3.sha256 = a.sha256 AND i2.id <> i.id) AS open_copies
   FROM inbox_items i JOIN attachments a ON a.id = i.attachment_id`;
 
 const getItem = (db: D1Database, cid: string, iid: string) => db.prepare(`${ITEM_SELECT} WHERE i.id = ? AND i.company_id = ?`).bind(iid, cid).first<ItemRow>();
@@ -61,21 +68,23 @@ inbox.get("/:cid/inbox", async (c) => {
   return c.json(r.results.map(view));
 });
 
-/** Lägg ett underlag i kön. Body = filen, ?name=filnamn. */
+/**
+ * Lägg ett underlag i kön. Body = filen, ?name=filnamn.
+ * Finns samma fil redan (bokförd eller i kön, oavsett filnamn) svarar vi 409 med attachmentId, så att användaren
+ * medvetet kan välja att använda samma underlag till en verifikation till (POST /inbox/copy).
+ */
 inbox.post("/:cid/inbox", async (c) => {
   const cid = c.req.param("cid");
   if (!canWrite(await role(c, cid))) return c.json({ ok: false, message: "Saknar behörighet" }, 403);
   const name = c.req.query("name") ?? "underlag";
   const bytes = new Uint8Array(await c.req.arrayBuffer());
 
-  // Samma fil som redan finns på en verifikation är nästan alltid en dubblett.
   const sha = await sha256Hex(bytes);
-  const onVoucher = await c.env.DB.prepare(
-    `SELECT v.series || v.number || ' ' || v.date AS ref FROM attachments a JOIN vouchers v ON v.id = a.voucher_id WHERE a.company_id = ? AND a.sha256 = ? LIMIT 1`,
-  )
-    .bind(cid, sha)
-    .first<{ ref: string }>();
-  if (onVoucher) return c.json({ ok: false, message: `${name} finns redan som underlag till ${onVoucher.ref}` }, 409);
+  const same = await sameFile(c.env.DB, cid, sha);
+  if (same) {
+    const where = same.ref ? `som underlag till ${same.ref}` : same.status === "rejected" ? "bland avvisade underlag" : "i kön";
+    return c.json({ ok: false, duplicate: true, attachmentId: same.attachment_id, message: `${name} finns redan ${where}${same.file_name !== name ? ` (sparad som ${same.file_name})` : ""}.` }, 409);
+  }
 
   const r = await store(c, cid, null, name, bytes);
   if (!r.ok) return c.json(r, r.status as 400);
@@ -93,6 +102,65 @@ inbox.post("/:cid/inbox", async (c) => {
   ]);
   return c.json({ ok: true, id, duplicate: false });
 });
+
+/** Senaste förekomsten av samma fil i företaget: på en verifikation eller i kön. */
+async function sameFile(db: D1Database, cid: string, sha: string) {
+  return db
+    .prepare(
+      `SELECT a.id AS attachment_id, a.file_name, i.status,
+              (SELECT v.series || v.number || ' ' || v.date FROM vouchers v WHERE v.id = a.voucher_id) AS ref
+       FROM attachments a LEFT JOIN inbox_items i ON i.attachment_id = a.id
+       WHERE a.company_id = ? AND a.sha256 = ? ORDER BY a.voucher_id IS NOT NULL DESC, a.uploaded_at DESC LIMIT 1`,
+    )
+    .bind(cid, sha)
+    .first<{ attachment_id: string; file_name: string; status: string | null; ref: string | null }>();
+}
+
+/**
+ * Använd samma underlag till en verifikation till (till exempel en pdf med två försäljningar).
+ * Ett nytt ärende läggs i kön med en egen rad i attachments som pekar på samma fil. Filen lagras inte två gånger.
+ * Tolkningen kopieras från ursprunget om den finns, så att bara beloppen behöver rättas.
+ * Body: { attachmentId } eller { itemId }.
+ */
+inbox.post("/:cid/inbox/copy", async (c) => {
+  const cid = c.req.param("cid");
+  if (!canWrite(await role(c, cid))) return c.json({ ok: false, message: "Saknar behörighet" }, 403);
+  const body = await c.req.json<{ attachmentId?: string; itemId?: string }>().catch(() => ({}) as { attachmentId?: string; itemId?: string });
+  const db = c.env.DB;
+  const src = body.itemId
+    ? await db.prepare("SELECT a.* FROM inbox_items i JOIN attachments a ON a.id = i.attachment_id WHERE i.id = ? AND i.company_id = ?").bind(body.itemId, cid).first<AttachmentRow>()
+    : await db.prepare("SELECT * FROM attachments WHERE id = ? AND company_id = ?").bind(body.attachmentId ?? "", cid).first<AttachmentRow>();
+  if (!src) return c.json({ ok: false, message: "Underlaget finns inte" }, 404);
+  const item = await db.prepare("SELECT * FROM inbox_items WHERE attachment_id = ?").bind(src.id).first<Record<string, unknown>>();
+  const attId = newId();
+  const id = newId();
+  const userId = c.get("user").id;
+  // Tolkningen kopieras bara om den är klar (pågår den fortfarande tolkas kopian för sig).
+  const interpreted = item && ["done", "failed", "skipped"].includes(item.interpret_status as string) ? item : null;
+  const status = interpreted ? (interpreted.interpret_status as string) : c.env.ANTHROPIC_API_KEY && canInterpret(src.content_type) ? "pending" : "skipped";
+  await db.batch([
+    db.prepare("INSERT INTO attachments (id, company_id, voucher_id, file_name, content_type, size_bytes, sha256, r2_key, uploaded_by) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)")
+      .bind(attId, cid, src.file_name, src.content_type, src.size_bytes, src.sha256, src.r2_key, userId),
+    db
+      .prepare(
+        `INSERT INTO inbox_items (id, company_id, attachment_id, copy_of_attachment, interpret_status, interpret_error, interpreted_at, doc_type, doc_date, supplier, invoice_no, description, currency, total_ore, vat_ore, interpretation, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id, cid, attId, src.id, status,
+        interpreted ? interpreted.interpret_error : status === "skipped" ? "Fyll i uppgifterna för den här delen av underlaget." : null,
+        interpreted ? interpreted.interpreted_at : null,
+        ...(interpreted
+          ? [interpreted.doc_type, interpreted.doc_date, interpreted.supplier, interpreted.invoice_no, interpreted.description, interpreted.currency, interpreted.total_ore, interpreted.vat_ore, interpreted.interpretation]
+          : [null, null, null, null, null, null, null, null, null]),
+        userId,
+      ),
+    audit(db, { companyId: cid, userId, action: "inbox_copy", entity: "inbox_item", entityId: id, details: { name: src.file_name, sha256: src.sha256, fromAttachment: src.id } }),
+  ]);
+  return c.json({ ok: true, id });
+});
+
+interface AttachmentRow { id: string; company_id: string; voucher_id: string | null; file_name: string; content_type: string; size_bytes: number; sha256: string; r2_key: string }
 
 inbox.get("/:cid/inbox/:iid", async (c) => {
   const { cid, iid } = c.req.param();
@@ -351,6 +419,10 @@ inbox.post("/:cid/inbox/:iid/link", async (c) => {
   const v = await c.env.DB.prepare("SELECT id, series, number FROM vouchers WHERE id = ? AND company_id = ?").bind(voucherId, cid).first<{ id: string; series: string; number: number }>();
   if (!v) return c.json({ ok: false, errors: ["Verifikationen finns inte"] }, 404);
   const db = c.env.DB;
+  const already = await db.prepare("SELECT 1 FROM attachments a JOIN attachments b ON b.sha256 = a.sha256 AND b.company_id = a.company_id WHERE a.id = ? AND b.voucher_id = ?")
+    .bind(item.attachment_id, v.id)
+    .first();
+  if (already) return c.json({ ok: false, errors: [`Underlaget finns redan på ${v.series}${v.number}`] }, 409);
   await db.batch([
     db.prepare("UPDATE attachments SET voucher_id = ? WHERE id = ? AND voucher_id IS NULL").bind(v.id, item.attachment_id),
     db
