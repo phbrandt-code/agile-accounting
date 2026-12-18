@@ -22,11 +22,11 @@ export interface Voucher { id: string; series: string; number: number; date: str
 
 export const attachmentUrl = (companyId: string, id: string) => `/api/companies/${companyId}/attachments/${id}`;
 
-export async function uploadFile(path: string, name: string, data: BlobPart): Promise<{ ok: boolean; message?: string; voucher?: string; duplicate?: boolean }> {
+export async function uploadFile(path: string, name: string, data: BlobPart): Promise<{ ok: boolean; message?: string; voucher?: string; duplicate?: boolean; attachmentId?: string }> {
   try {
     return await api(`${path}?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: new Blob([data]) });
   } catch (e: any) {
-    return { ok: false, message: e.body?.message ?? e.message };
+    return { ok: false, message: e.body?.message ?? e.message, duplicate: e.body?.duplicate, attachmentId: e.body?.attachmentId };
   }
 }
 export interface Issue { level: "error" | "warning"; code: string; message: string; line?: number }
@@ -110,6 +110,12 @@ export interface InboxItem {
   created_at: string;
   file_name: string;
   content_type: string;
+  /** Kopia av ett annat underlag (samma fil används till flera verifikationer). */
+  copy_of_attachment: string | null;
+  /** Verifikationer som redan har samma fil som underlag, t.ex. "V12 (2026), V13 (2026)". */
+  shared_with: string | null;
+  /** Andra öppna ärenden i kön med samma fil. */
+  open_copies: number;
 }
 
 export interface VoucherMatch { id: string; series: string; number: number; date: string; text: string; year: string; attachment_count: number }

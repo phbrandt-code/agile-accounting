@@ -27,6 +27,8 @@ export function Inbox({ companyId, years, onCount, onPosted }: { companyId: stri
   const [openId, setOpenId] = useState<string | null>(null);
   const [uploading, setUploading] = useState("");
   const [messages, setMessages] = useState<string[]>([]);
+  // Filer som redan finns: användaren kan välja att använda samma underlag till en verifikation till.
+  const [dups, setDups] = useState<{ name: string; message: string; attachmentId: string }[]>([]);
   const running = useRef(new Set<string>());
 
   const load = useCallback(async () => {
@@ -65,16 +67,30 @@ export function Inbox({ companyId, years, onCount, onPosted }: { companyId: stri
 
   async function upload(files: File[], fromCamera = false) {
     const msgs: string[] = [];
+    const found: typeof dups = [];
     for (const [n, f0] of files.entries()) {
       setUploading(`Laddar upp ${n + 1} av ${files.length} …`);
       const f = await shrinkImage(f0);
       const name = fromCamera ? cameraName() : f.name;
       const r = await uploadFile(`/companies/${companyId}/inbox`, name, f);
-      if (!r.ok) msgs.push(r.message ?? `${name} kunde inte laddas upp`);
+      if (!r.ok && r.duplicate && r.attachmentId) found.push({ name, message: r.message ?? `${name} finns redan`, attachmentId: r.attachmentId });
+      else if (!r.ok) msgs.push(r.message ?? `${name} kunde inte laddas upp`);
       else if (r.duplicate) msgs.push(`${name} finns redan i kön`);
     }
     setUploading("");
     setMessages(msgs);
+    setDups(found);
+    load();
+  }
+
+  async function copy(d: (typeof dups)[number]) {
+    try {
+      await post(`/companies/${companyId}/inbox/copy`, { attachmentId: d.attachmentId });
+      setMessages([`${d.name} ligger nu i kön en gång till. Rätta beloppen till den del som ska bokföras.`]);
+    } catch (e: any) {
+      setMessages([e.body?.message ?? e.message]);
+    }
+    setDups(dups.filter((x) => x !== d));
     load();
   }
 
@@ -120,6 +136,17 @@ export function Inbox({ companyId, years, onCount, onPosted }: { companyId: stri
         {uploading && <span className="muted small">{uploading}</span>}
       </div>
       {messages.length > 0 && <ul className="notice" onClick={() => setMessages([])}>{messages.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+      {dups.length > 0 && (
+        <ul className="notice">
+          {dups.map((d) => (
+            <li key={d.attachmentId + d.name} className="row">
+              <span>{d.message} Innehåller underlaget flera affärshändelser (till exempel två försäljningar) kan samma fil användas till flera verifikationer.</span>
+              <button className="small-button" onClick={() => copy(d)}>Använd till en verifikation till</button>
+              <button className="small-button" onClick={() => setDups(dups.filter((x) => x !== d))}>Nej</button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {!items ? <p className="muted">Laddar …</p> : items.length === 0 ? (
         <p className="muted">Inga underlag väntar. Ladda upp kvitton och fakturor, eller fota ett kvitto med mobilen.</p>
@@ -130,7 +157,11 @@ export function Inbox({ companyId, years, onCount, onPosted }: { companyId: stri
             {items.map((i) => (
               <tr key={i.id} className="clickable" onClick={() => setOpenId(i.id)}>
                 <td>{i.doc_date ?? <span className="muted small">{i.created_at.slice(0, 10)}</span>}</td>
-                <td>{i.supplier ?? <span className="muted">{i.file_name}</span>}{i.description && <div className="muted small">{i.description}</div>}</td>
+                <td>
+                  {i.supplier ?? <span className="muted">{i.file_name}</span>}
+                  {(i.copy_of_attachment || i.open_copies > 0 || i.shared_with) && <span className="badge" title="Samma fil används till flera verifikationer">delat underlag</span>}
+                  {i.description && <div className="muted small">{i.description}</div>}
+                </td>
                 <td className="num">{i.total_ore != null ? sek(i.total_ore) : i.interpretation?.total != null ? `${i.interpretation.total} ${i.currency ?? ""}` : ""}</td>
                 <td className={i.interpret_status === "failed" ? "error small" : "small"}>{statusText(i)}</td>
               </tr>
@@ -309,6 +340,14 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
             </p>
           )}
           {it?.warnings.map((w, i) => <p key={i} className="warning small">⚠ {w}</p>)}
+          {(item.shared_with || item.open_copies > 0) && (
+            <p className="notice small">
+              Samma fil används till flera verifikationer.
+              {item.shared_with && <> Den är redan underlag till {item.shared_with}.</>}
+              {item.open_copies > 0 && <> {item.open_copies === 1 ? "En kopia till" : `${item.open_copies} kopior till`} ligger i kön.</>}
+              {" "}Bokför bara den del av underlaget som hör till den här verifikationen och skriv gärna i texten vilken del det gäller.
+            </p>
+          )}
           <div className="fields">
             <label>Datum<input type="date" value={fields.doc_date} onChange={set("doc_date")} onBlur={apply} /></label>
             <label>Leverantör<input value={fields.supplier} onChange={set("supplier")} onBlur={apply} /></label>
@@ -367,6 +406,19 @@ function Review({ companyId, item, years, position, onClose, onSkip, onDone, onC
 
           <div className="row">
             {it && !pending && !asking && <button className="small-button" onClick={askClaude}>Tolka igen</button>}
+            <button
+              className="small-button"
+              title="För underlag med flera affärshändelser, till exempel två försäljningar på samma pdf. Ett nytt ärende med samma fil läggs i kön."
+              onClick={async () => {
+                setError("");
+                try {
+                  await post(`/companies/${companyId}/inbox/copy`, { itemId: item.id });
+                  onChanged();
+                } catch (e: any) {
+                  setError(e.body?.message ?? e.message);
+                }
+              }}
+            >Använd till en verifikation till</button>
             {!rejecting ? <button className="small-button" onClick={() => setRejecting(true)}>Avvisa …</button> : (
               <span className="row">
                 <select value={reason} onChange={(e) => setReason(e.target.value)}>
