@@ -13,7 +13,9 @@ export type ScbResult = (ScbCompany & { pe_org_nr: string }) | { error: string }
 
 export async function lookupScb(env: Env, orgnr: string | null): Promise<ScbResult | null> {
   const pe = peOrgNr(orgnr);
-  if (!pe || !env.SCB_API_KEY) return null;
+  // Nyckeln trimmas: `echo nyckel | wrangler secret put` och .dev.vars med citattecken ger lätt ett radslut eller citattecken med i nyckeln.
+  const key = (env.SCB_API_KEY ?? "").trim().replace(/^["']|["']$/g, "").trim();
+  if (!pe || !key) return null;
   const db = env.DB;
   const cached = await db
     .prepare(
@@ -27,7 +29,7 @@ export async function lookupScb(env: Env, orgnr: string | null): Promise<ScbResu
   const url = `${(env.SCB_API_URL || SCB_DEFAULT_URL).replace(/\/$/, "")}/v1/juridiskaenheter/${pe}`;
   let res: Response;
   try {
-    res = await fetch(url, { headers: { "X-API-Key": env.SCB_API_KEY, Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    res = await fetch(url, { headers: { "X-API-Key": key, Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
   } catch (e) {
     console.error("scb", e);
     return { error: "SCB svarade inte" };
@@ -41,8 +43,14 @@ export async function lookupScb(env: Env, orgnr: string | null): Promise<ScbResu
     await save(false);
     return null;
   }
-  if (res.status === 401 || res.status === 403) return { error: "SCB godtog inte API-nyckeln (SCB_API_KEY)" };
-  if (!res.ok) return { error: `SCB svarade med fel ${res.status}` };
+  if (!res.ok) {
+    const detail = await scbErrorDetail(res);
+    console.error("scb", res.status, detail);
+    if (res.status === 401) return { error: `SCB godtog inte API-nyckeln (SCB_API_KEY, 401)${detail}` };
+    if (res.status === 403) return { error: `SCB nekade anropet (403, nyckeln saknar behörighet eller anropet är spärrat)${detail}` };
+    if (res.status === 429) return { error: "SCB begränsar antalet anrop just nu (429), försök igen om en stund" };
+    return { error: `SCB svarade med fel ${res.status}${detail}` };
+  }
   const company = parseScbCompany(await res.json().catch(() => null));
   if (!company) {
     await save(false);
@@ -50,4 +58,18 @@ export async function lookupScb(env: Env, orgnr: string | null): Promise<ScbResu
   }
   await save(true, company);
   return { pe_org_nr: pe, ...company };
+}
+
+/** Kort, ofarlig text ur SCB:s felsvar (t.ex. "title"/"detail" i ProblemDetails), så att orsaken syns i appen. */
+async function scbErrorDetail(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "");
+  let msg = text;
+  try {
+    const j = JSON.parse(text) as Record<string, unknown>;
+    msg = [j.title, j.detail, j.message, j.error].filter((v) => typeof v === "string").join(": ");
+  } catch {
+    if (/<html/i.test(text)) msg = "";
+  }
+  msg = msg.replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
+  return msg ? `: ${msg}` : "";
 }
