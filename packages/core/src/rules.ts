@@ -180,7 +180,9 @@ export function checkRows(rows: DraftRow[], f: { date: string; total: Ore; vat: 
     warnings.push(`Säljaren finns i ${f.sellerCountry} och tar inte ut moms, men förslaget saknar omvänd skattskyldighet (2614/2645). Kontrollera.`);
     sources.push(SOURCES.euTjanst, SOURCES.utanforEu);
   }
-  if (!foreign && f.vat && f.vat > 0 && !has(/^264\d$/)) {
+  // Försäljning (utgående moms 2610–2633) har momsen på en annan rad än ingående moms.
+  const sale = has(/^26[1-3][0-3]$/) && !has(/^26[1-3][4-7]$/);
+  if (!foreign && !sale && f.vat && f.vat > 0 && !has(/^264\d$/)) {
     warnings.push(`Underlaget har ${formatSek(f.vat)} kr i moms men förslaget drar inte av någon moms. Kontrollera.`);
   }
   const limit = halfPriceBase(f.date);
