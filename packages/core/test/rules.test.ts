@@ -82,5 +82,9 @@ describe("betalkonto och kontroller", () => {
     const w = checkRows([{ account: "6540", amount: 1000 }, { account: "1930", amount: -1000 }], { date: "2026-01-01", total: 1000, vat: 0, sellerCountry: "IE" });
     expect(w.warnings.length).toBe(1);
     expect(checkRows([{ account: "6540", amount: 1000 }, { account: "1930", amount: -1000 }], { date: "2026-01-01", total: 1000, vat: 0, sellerCountry: "SE" }).warnings).toEqual([]);
+    // Försäljning med utgående moms: ingen varning om att momsen inte dras av.
+    const sale = [{ account: "1930", amount: 56600 }, { account: "2610", amount: -11320 }, { account: "3001", amount: -45280 }];
+    expect(checkRows(sale, { date: "2025-05-06", total: 56600, vat: 11320, sellerCountry: null }).warnings).toEqual([]);
+    expect(checkRows([{ account: "6540", amount: 800 }, { account: "1930", amount: -800 }], { date: "2026-01-01", total: 1000, vat: 200, sellerCountry: "SE" }).warnings).toHaveLength(1);
   });
 });
